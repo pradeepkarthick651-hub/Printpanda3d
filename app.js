@@ -1,0 +1,586 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+  collection,
+  doc,
+  getDocs,
+  getFirestore,
+  serverTimestamp,
+  setDoc,
+  writeBatch
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { firebaseConfig } from "./firebase-config.js";
+
+const STORAGE_KEY = "printpanda.ledger.v2";
+const MIGRATION_KEY = "printpanda.firebase-migration.v1";
+const BACKUP_KEY = "printpanda.ledger.v2.backup";
+const COST_SETTINGS_KEY = "printpanda.cost-settings.v1";
+const ORDERS_COLLECTION = "order";
+const firebaseApp = initializeApp(firebaseConfig);
+const db = getFirestore(firebaseApp);
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const escapeHTML = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+})[char]);
+const firebaseErrorCode = (error) =>
+  error && typeof error.code === "string" ? ` (${error.code})` : "";
+
+let orders = [];
+let costSettings = { filamentCostPerGram: 0, machineCostPerHour: 0 };
+let toastTimer;
+const selectedOrderIds = new Set();
+let legacyMigrationCompleted = false;
+
+function readLegacyOrders() {
+  try {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (!saved) return { raw: null, orders: [] };
+    const parsed = JSON.parse(saved);
+    const validOrders = Array.isArray(parsed) ? parsed.filter((order) =>
+      order && typeof order.id === "string" && typeof order.date === "string" &&
+      typeof order.customer === "string" && typeof order.model === "string" &&
+      Number.isFinite(Number(order.weight)) && Number.isFinite(Number(order.sellingPrice)) &&
+      Number.isFinite(Number(order.productionCost))
+    ) : [];
+    return { raw: saved, orders: validOrders };
+  } catch (error) {
+    console.error("Could not read the previous local ledger:", error);
+    return { raw: null, orders: [] };
+  }
+}
+
+function toFirestoreOrder(order) {
+  return {
+    id: order.id,
+    date: order.date,
+    customer: order.customer,
+    model: order.model,
+    weight: Number(order.weight),
+    printHours: Number(order.printHours) || 0,
+    sellingPrice: Number(order.sellingPrice),
+    productionCost: Number(order.productionCost),
+    createdAt: Number(order.createdAt) || Date.now(),
+    order_date: order.date,
+    customer_name: order.customer,
+    model_name: order.model,
+    quantity: Number(order.quantity) || 1,
+    requirements: String(order.requirements || ""),
+    created_at: serverTimestamp()
+  };
+}
+
+function timestampToMillis(value) {
+  if (value && typeof value.toMillis === "function") return value.toMillis();
+  if (Number.isFinite(Number(value)) && Number(value) > 0) return Number(value);
+  const parsed = Date.parse(String(value || ""));
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function orderFromSnapshot(snapshot) {
+  const data = snapshot.data();
+  const dateValue = data.date || data.order_date || "";
+  const orderDate = dateValue && typeof dateValue.toDate === "function"
+    ? dateValue.toDate().toISOString().slice(0, 10)
+    : String(dateValue);
+  const createdAt = timestampToMillis(data.createdAt || data.created_at);
+  return {
+    id: String(data.id || snapshot.id),
+    firestoreId: snapshot.id,
+    date: orderDate,
+    customer: String(data.customer || data.customer_name || ""),
+    model: String(data.model || data.model_name || ""),
+    weight: Number(data.weight),
+    printHours: Number(data.printHours ?? data.print_hours ?? 0),
+    sellingPrice: Number(data.sellingPrice ?? data.selling_price ?? 0),
+    productionCost: Number(data.productionCost ?? data.production_cost ?? 0),
+    quantity: Number(data.quantity) || 1,
+    requirements: String(data.requirements || ""),
+    createdAt
+  };
+}
+
+async function migrateLocalOrders(existingSnapshot) {
+  if (legacyMigrationCompleted) return false;
+  try {
+    if (localStorage.getItem(MIGRATION_KEY) === "completed") {
+      legacyMigrationCompleted = true;
+      return false;
+    }
+  } catch (error) {
+    console.error("Could not check the local migration status:", error);
+  }
+
+  const { raw, orders: legacyOrders } = readLegacyOrders();
+  if (!raw) {
+    legacyMigrationCompleted = true;
+    return false;
+  }
+  const existingIds = new Set();
+  existingSnapshot.forEach((snapshot) => {
+    existingIds.add(snapshot.id);
+    const data = snapshot.data();
+    if (typeof data.id === "string") existingIds.add(data.id);
+  });
+  const missingOrders = legacyOrders.filter((order) => !existingIds.has(order.id));
+
+  for (let offset = 0; offset < missingOrders.length; offset += 500) {
+    const batch = writeBatch(db);
+    missingOrders.slice(offset, offset + 500).forEach((order) => {
+      batch.set(doc(db, ORDERS_COLLECTION, order.id), toFirestoreOrder(order));
+    });
+    await batch.commit();
+  }
+
+  try {
+    localStorage.setItem(BACKUP_KEY, raw);
+    localStorage.setItem(MIGRATION_KEY, "completed");
+    localStorage.removeItem(STORAGE_KEY);
+  } catch (error) {
+    console.error("Could not finalize the local order migration:", error);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (removeError) {
+      console.error("Could not remove the migrated local ledger:", removeError);
+    }
+  }
+  legacyMigrationCompleted = true;
+  return missingOrders.length > 0;
+}
+
+async function loadOrdersFromFirestore() {
+  let snapshot = await getDocs(collection(db, ORDERS_COLLECTION));
+  const migrated = await migrateLocalOrders(snapshot);
+  if (migrated) snapshot = await getDocs(collection(db, ORDERS_COLLECTION));
+  return snapshot.docs.map(orderFromSnapshot).filter((order) =>
+    order.id && order.date && order.customer && order.model &&
+    Number.isFinite(order.weight) && Number.isFinite(order.printHours) && Number.isFinite(order.sellingPrice) &&
+    Number.isFinite(order.productionCost)
+  );
+}
+
+async function saveOrder(order) {
+  try {
+    await setDoc(doc(db, ORDERS_COLLECTION, order.id), toFirestoreOrder(order));
+  } catch (error) {
+    console.error("Could not save order to Firestore:", error);
+    throw error;
+  }
+}
+
+function formatCurrency(value) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2
+  }).format(Number(value) || 0);
+}
+
+function formatWeight(value) {
+  return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(Number(value) || 0);
+}
+
+function formatPrintTime(value) {
+  return `${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 }).format(Number(value) || 0)} h`;
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? "—" :
+    new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "numeric", year: "numeric" }).format(date);
+}
+
+function profitFor(order) {
+  return Number(order.sellingPrice) - Number(order.productionCost);
+}
+
+function totalsFor(list) {
+  return list.reduce((totals, order) => ({
+    weight: totals.weight + Number(order.weight),
+    sellingPrice: totals.sellingPrice + Number(order.sellingPrice),
+    productionCost: totals.productionCost + Number(order.productionCost),
+    profit: totals.profit + profitFor(order)
+  }), { weight: 0, sellingPrice: 0, productionCost: 0, profit: 0 });
+}
+
+function tableMarkup(list, selectable = false) {
+  const totals = totalsFor(list);
+  if (!list.length) {
+    return `<div class="empty-state"><div class="empty-art">✳</div><h3>Your ledger is ready</h3><p>Add your first print order to track its weight, print time, selling price, cost, and profit.</p><button class="button button-primary empty-add-order"><span class="plus">+</span> Add first order</button></div>`;
+  }
+  return `<table class="orders-table ledger-table">
+    <thead><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th>Date</th><th>Name</th><th>Model</th><th>Weight (gram)</th><th>Print time</th><th>Selling price</th><th>Production cost</th><th>Profit</th></tr></thead>
+    <tbody>${list.map((order) => `<tr data-order-id="${escapeHTML(order.id)}">
+      ${selectable ? `<td class="select-cell" data-label="Select"><input class="order-checkbox" type="checkbox" data-order-id="${escapeHTML(order.id)}" aria-label="Select ${escapeHTML(order.customer)}" ${selectedOrderIds.has(order.id) ? "checked" : ""} /></td>` : ""}
+      <td data-label="Date">${escapeHTML(formatDate(order.date))}</td>
+      <td class="ledger-name" data-label="Name">${escapeHTML(order.customer)}</td>
+      <td data-label="Model">${escapeHTML(order.model)}</td>
+      <td class="numeric-cell" data-label="Weight">${escapeHTML(formatWeight(order.weight))} g</td>
+      <td class="numeric-cell" data-label="Print time">${escapeHTML(formatPrintTime(order.printHours))}</td>
+      <td class="numeric-cell" data-label="Selling price">${escapeHTML(formatCurrency(order.sellingPrice))}</td>
+      <td class="numeric-cell" data-label="Production cost">${escapeHTML(formatCurrency(order.productionCost))}</td>
+      <td class="numeric-cell ${profitFor(order) < 0 ? "negative-profit" : "positive-profit"}" data-label="Profit">${escapeHTML(formatCurrency(profitFor(order)))}</td>
+    </tr>`).join("")}</tbody>
+    <tfoot><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th colspan="3">TOTAL <span>${list.length} ${list.length === 1 ? "entry" : "entries"}</span></th><td class="numeric-cell">${escapeHTML(formatWeight(totals.weight))}</td><td></td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.sellingPrice))}</td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.productionCost))}</td><td class="numeric-cell ${totals.profit < 0 ? "negative-profit" : "positive-profit"}">${escapeHTML(formatCurrency(totals.profit))}</td></tr></tfoot>
+  </table><div class="mobile-totals">
+    <div class="mobile-totals-heading"><strong>Filtered totals</strong><span>${list.length} ${list.length === 1 ? "order" : "orders"}</span></div>
+    <div><span>Total weight</span><strong>${escapeHTML(formatWeight(totals.weight))} g</strong></div>
+    <div><span>Selling total</span><strong>${escapeHTML(formatCurrency(totals.sellingPrice))}</strong></div>
+    <div><span>Production cost</span><strong>${escapeHTML(formatCurrency(totals.productionCost))}</strong></div>
+    <div><span>Total profit</span><strong class="${totals.profit < 0 ? "negative-profit" : "positive-profit"}">${escapeHTML(formatCurrency(totals.profit))}</strong></div>
+  </div>`;
+}
+
+function render() {
+  $("#order-nav-count").textContent = orders.length;
+  const sorted = [...orders].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  $("#recent-orders").innerHTML = tableMarkup(sorted);
+  renderOrderList();
+}
+
+function renderOrderList() {
+  const filtered = getFilteredOrders();
+  $("#all-orders").innerHTML = tableMarkup(filtered, true);
+  $("#orders-summary").textContent = `${filtered.length} ${filtered.length === 1 ? "entry" : "entries"}${filtered.length !== orders.length ? ` shown · ${orders.length} total` : " saved"}`;
+  updateSelectionControls(filtered);
+}
+
+function getFilteredOrders() {
+  const query = $("#order-search").value.trim().toLowerCase();
+  return [...orders].filter((order) =>
+    [order.date, formatDate(order.date), order.customer, order.model]
+      .some((value) => String(value || "").toLowerCase().includes(query))
+  ).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+}
+
+function updateSelectionControls(visibleOrders) {
+  $("#selection-count").textContent = `${selectedOrderIds.size} selected`;
+  $("#delete-selected").disabled = selectedOrderIds.size === 0;
+  const selectAll = $("#select-all-orders");
+  if (!selectAll) return;
+  const selectedVisibleCount = visibleOrders.filter((order) => selectedOrderIds.has(order.id)).length;
+  selectAll.checked = visibleOrders.length > 0 && selectedVisibleCount === visibleOrders.length;
+  selectAll.indeterminate = selectedVisibleCount > 0 && selectedVisibleCount < visibleOrders.length;
+  selectAll.disabled = visibleOrders.length === 0;
+}
+
+function setSelectionMode(enabled) {
+  $("#orders-view").classList.toggle("selection-mode", enabled);
+  $("#selection-hint").classList.toggle("hidden", enabled);
+  if (enabled) {
+    updateSelectionControls(getFilteredOrders());
+    return;
+  }
+  selectedOrderIds.clear();
+  renderOrderList();
+}
+
+function updateOrderSelection(event) {
+  const checkbox = event.target;
+  if (!(checkbox instanceof HTMLInputElement)) return;
+  if (checkbox.id === "select-all-orders") {
+    getFilteredOrders().forEach((order) => {
+      if (checkbox.checked) selectedOrderIds.add(order.id);
+      else selectedOrderIds.delete(order.id);
+    });
+  } else if (checkbox.dataset.orderId) {
+    if (checkbox.checked) selectedOrderIds.add(checkbox.dataset.orderId);
+    else selectedOrderIds.delete(checkbox.dataset.orderId);
+  } else {
+    return;
+  }
+  updateSelectionControls(getFilteredOrders());
+}
+
+let selectionPressTimer = null;
+let selectionPress = null;
+
+function startSelectionPress(event) {
+  if (!(event.target instanceof Element) || event.button !== 0 ||
+      $("#orders-view").classList.contains("selection-mode")) return;
+  const row = event.target.closest("#all-orders tr[data-order-id]");
+  if (!row || event.target.closest("button, input, a")) return;
+  clearTimeout(selectionPressTimer);
+  selectionPress = {
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    row
+  };
+  selectionPressTimer = setTimeout(() => {
+    const activePress = selectionPress;
+    selectionPress = null;
+    selectionPressTimer = null;
+    if (!activePress) return;
+    const orderId = activePress.row.dataset.orderId;
+    const checkbox = activePress.row.querySelector("input.order-checkbox[data-order-id]");
+    if (!orderId || !checkbox) return;
+    selectedOrderIds.add(orderId);
+    checkbox.checked = true;
+    setSelectionMode(true);
+  }, 550);
+}
+
+function moveSelectionPress(event) {
+  if (!selectionPress || event.pointerId !== selectionPress.pointerId) return;
+  if (Math.hypot(event.clientX - selectionPress.startX, event.clientY - selectionPress.startY) > 10) {
+    cancelSelectionPress(event);
+  }
+}
+
+function cancelSelectionPress(event) {
+  if (event && selectionPress && event.pointerId !== selectionPress.pointerId) return;
+  clearTimeout(selectionPressTimer);
+  selectionPressTimer = null;
+  selectionPress = null;
+}
+
+async function deleteSelectedOrders() {
+  const selected = orders.filter((order) => selectedOrderIds.has(order.id));
+  if (!selected.length) return;
+  const label = selected.length === 1 ? "order" : "orders";
+  if (!window.confirm(`Delete ${selected.length} selected ${label}? This cannot be undone.`)) return;
+  try {
+    for (let offset = 0; offset < selected.length; offset += 500) {
+      const batch = writeBatch(db);
+      selected.slice(offset, offset + 500).forEach((order) => {
+        batch.delete(doc(db, ORDERS_COLLECTION, order.firestoreId || order.id));
+      });
+      await batch.commit();
+    }
+    orders = await loadOrdersFromFirestore();
+    setSelectionMode(false);
+    render();
+    showToast(`${selected.length} ${label} deleted.`);
+  } catch (error) {
+    console.error("Could not delete selected Firestore orders:", error);
+    try {
+      orders = await loadOrdersFromFirestore();
+      setSelectionMode(false);
+      render();
+      showToast("Could not delete the selected orders. Check Firestore access.");
+    } catch (refreshError) {
+      console.error("Could not reload orders after the delete failed:", refreshError);
+      showToast("Could not confirm the delete. Refresh the page and check Firestore access.");
+    }
+  }
+}
+
+function setView(name) {
+  const ordersView = name === "orders";
+  if (!ordersView && $("#orders-view").classList.contains("selection-mode")) {
+    setSelectionMode(false);
+  }
+  const views = {
+    dashboard: "#dashboard-view",
+    orders: "#orders-view",
+    settings: "#settings-view",
+    "claude-ai": "#claude-ai-view"
+  };
+  Object.entries(views).forEach(([view, selector]) => {
+    $(selector).classList.toggle("hidden", view !== name);
+  });
+  $$(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === name));
+  const pageTitle = name === "settings" ? "Settings" :
+    name === "claude-ai" ? "Claude AI" : ordersView ? "Orders" : "Dashboard";
+  $("#breadcrumb-current").textContent = pageTitle;
+  document.title = `PrintPanda3D — ${pageTitle}`;
+  $("#sidebar").classList.remove("open");
+  $("#sidebar-scrim").classList.remove("show");
+}
+
+function showToast(message) {
+  const toast = $("#toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
+}
+
+function openDialog() {
+  $("#sidebar").classList.remove("open");
+  $("#sidebar-scrim").classList.remove("show");
+  $("#order-form").reset();
+  setDefaultDate();
+  $("#form-error").textContent = "";
+  updateProfitPreview();
+  $("#order-dialog").showModal();
+  $('[name="customer"]', $("#order-form")).focus();
+}
+
+function closeDialog() {
+  $("#order-dialog").close();
+}
+
+async function addOrder(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const data = new FormData(form);
+  const order = {
+    id: `PP-${Date.now().toString(36).toUpperCase()}`,
+    date: String(data.get("date")),
+    customer: String(data.get("customer")).trim(),
+    model: String(data.get("model")).trim(),
+    weight: Number(data.get("weight")),
+    printHours: Number(data.get("printHours")),
+    sellingPrice: Number(data.get("sellingPrice")),
+    productionCost: productionCostFor(Number(data.get("weight")), Number(data.get("printHours"))),
+    createdAt: Date.now()
+  };
+  if (!order.date || !order.customer || !order.model || !Number.isFinite(order.weight) ||
+      !Number.isFinite(order.printHours) || !Number.isFinite(order.sellingPrice) ||
+      !Number.isFinite(order.productionCost) ||
+      order.weight < 0 || order.printHours < 0 || order.sellingPrice < 0) {
+    $("#form-error").textContent = "Enter a date, name, model, and valid non-negative weight, time, and selling price.";
+    return;
+  }
+  try {
+    await saveOrder(order);
+  } catch (error) {
+    $("#form-error").textContent =
+      `Could not save this order to Firebase${firebaseErrorCode(error)}. Check your connection and Firestore rules.`;
+    return;
+  }
+  orders.push({ ...order, firestoreId: order.id });
+  render();
+  form.reset();
+  setDefaultDate();
+  updateProfitPreview();
+  closeDialog();
+  showToast("Ledger entry saved.");
+}
+
+function setDefaultDate() {
+  const today = new Date();
+  const localDate = new Date(today.getTime() - today.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  $('[name="date"]', $("#order-form")).value = localDate;
+}
+
+function productionCostFor(weight, printHours) {
+  const total = weight * costSettings.filamentCostPerGram + printHours * costSettings.machineCostPerHour;
+  return Math.round((total + Number.EPSILON) * 100) / 100;
+}
+
+function updateProfitPreview() {
+  const cost = updateProductionCostPreview();
+  const sellingPrice = Number($('[name="sellingPrice"]', $("#order-form")).value) || 0;
+  const profit = sellingPrice - cost;
+  $("#profit-preview").textContent = formatCurrency(profit);
+  $("#profit-preview").classList.toggle("negative-profit", profit < 0);
+  $("#profit-preview").classList.toggle("positive-profit", profit >= 0);
+}
+
+function updateProductionCostPreview() {
+  const weight = Number($('[name="weight"]', $("#order-form")).value) || 0;
+  const printHours = Number($('[name="printHours"]', $("#order-form")).value) || 0;
+  const filamentCost = weight * costSettings.filamentCostPerGram;
+  const machineCost = printHours * costSettings.machineCostPerHour;
+  const cost = productionCostFor(weight, printHours);
+  $('[name="productionCost"]', $("#order-form")).value = cost.toFixed(2);
+  $("#production-cost-breakdown").textContent =
+    `Filament ${formatCurrency(filamentCost)} + machine ${formatCurrency(machineCost)}`;
+  return cost;
+}
+
+function loadCostSettings() {
+  try {
+    const saved = localStorage.getItem(COST_SETTINGS_KEY);
+    if (!saved) return;
+    const parsed = JSON.parse(saved);
+    const filamentCostPerGram = Number(parsed.filamentCostPerGram);
+    const machineCostPerHour = Number(parsed.machineCostPerHour);
+    if (!Number.isFinite(filamentCostPerGram) || filamentCostPerGram < 0 ||
+        !Number.isFinite(machineCostPerHour) || machineCostPerHour < 0) {
+      throw new Error("Saved cost settings are invalid.");
+    }
+    costSettings = { filamentCostPerGram, machineCostPerHour };
+  } catch (error) {
+    console.error("Could not load cost settings:", error);
+    showToast("Could not load saved cost settings. Check browser storage.");
+  }
+}
+
+function saveCostSettings(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const data = new FormData(form);
+  const nextSettings = {
+    filamentCostPerGram: Number(data.get("filamentCostPerGram")),
+    machineCostPerHour: Number(data.get("machineCostPerHour"))
+  };
+  if (!Number.isFinite(nextSettings.filamentCostPerGram) || nextSettings.filamentCostPerGram < 0 ||
+      !Number.isFinite(nextSettings.machineCostPerHour) || nextSettings.machineCostPerHour < 0) {
+    $("#settings-error").textContent = "Enter valid non-negative amounts for both rates.";
+    return;
+  }
+  try {
+    localStorage.setItem(COST_SETTINGS_KEY, JSON.stringify(nextSettings));
+  } catch (error) {
+    console.error("Could not save cost settings:", error);
+    $("#settings-error").textContent = "Could not save settings. Check browser storage and try again.";
+    return;
+  }
+  costSettings = nextSettings;
+  $("#settings-error").textContent = "";
+  updateProfitPreview();
+  showToast("Cost settings saved.");
+}
+
+$("#today-label").textContent = new Intl.DateTimeFormat("en-IN", {
+  weekday: "short", day: "numeric", month: "short", year: "numeric"
+}).format(new Date());
+loadCostSettings();
+$('[name="filamentCostPerGram"]', $("#settings-form")).value = costSettings.filamentCostPerGram;
+$('[name="machineCostPerHour"]', $("#settings-form")).value = costSettings.machineCostPerHour;
+setDefaultDate();
+$$(".nav-link").forEach((link) => link.addEventListener("click", () => {
+  if (link.dataset.view) setView(link.dataset.view);
+}));
+$("#sidebar-add-order").addEventListener("click", openDialog);
+$("#close-dialog").addEventListener("click", closeDialog);
+$("#cancel-dialog").addEventListener("click", closeDialog);
+$("#order-form").addEventListener("submit", addOrder);
+$("#settings-form").addEventListener("submit", saveCostSettings);
+$("#order-search").addEventListener("input", renderOrderList);
+$("#all-orders").addEventListener("change", updateOrderSelection);
+$("#all-orders").addEventListener("pointerdown", startSelectionPress);
+document.addEventListener("pointermove", moveSelectionPress);
+document.addEventListener("pointerup", cancelSelectionPress);
+document.addEventListener("pointercancel", cancelSelectionPress);
+$("#all-orders").addEventListener("contextmenu", (event) => {
+  if (event.target instanceof Element && event.target.closest("tr[data-order-id]")) {
+    event.preventDefault();
+  }
+});
+$("#select-all-orders").addEventListener("change", updateOrderSelection);
+$("#delete-selected").addEventListener("click", deleteSelectedOrders);
+$("#exit-selection-mode").addEventListener("click", () => setSelectionMode(false));
+$$('[name="sellingPrice"], [name="weight"], [name="printHours"]', $("#order-form"))
+  .forEach((input) => input.addEventListener("input", updateProfitPreview));
+document.addEventListener("click", (event) => {
+  if (event.target.closest(".empty-add-order")) openDialog();
+});
+$("#mobile-menu").addEventListener("click", () => {
+  $("#sidebar").classList.add("open");
+  $("#sidebar-scrim").classList.add("show");
+});
+$("#sidebar-scrim").addEventListener("click", () => {
+  $("#sidebar").classList.remove("open");
+  $("#sidebar-scrim").classList.remove("show");
+});
+$("#order-dialog").addEventListener("click", (event) => {
+  if (event.target === $("#order-dialog")) closeDialog();
+});
+
+async function initializeOrders() {
+  try {
+    orders = await loadOrdersFromFirestore();
+    render();
+  } catch (error) {
+    console.error("Could not load orders from Firestore:", error);
+    render();
+    showToast(`Could not load Firebase orders${firebaseErrorCode(error)}. Check Firestore rules.`);
+  }
+}
+
+initializeOrders();
