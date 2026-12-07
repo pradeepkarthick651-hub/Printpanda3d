@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#7c3aed" />
+    <title>PrintPanda3D - 3D Print Ledger</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&family=Sora:wght@500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" id="sidebar">
+        <a class="brand" href="#" aria-label="PrintPanda3D home">
+          <span class="brand-mark"><img src="printpanda3d-panda.png" alt="Panda logo" /></span>
+          <span class="brand-name">printpanda3d</span>
+        </a>
+        <div class="workspace-label">WORKSPACE</div>
+        <nav class="main-nav" aria-label="Main navigation">
+          <button class="nav-link active" data-view="dashboard"><span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>Dashboard</button>
+          <button class="nav-link" data-view="orders"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M8 4h-3a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-3"/><rect x="8" y="2.5" width="8" height="4" rx="1.5"/></svg></span>Orders<span class="nav-count" id="order-nav-count">0</span></button>
+          <button class="nav-link" id="sidebar-add-order" type="button"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>New order</button>
+          <button class="nav-link" data-view="settings"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 1.72l-.16 1.1a7 7 0 0 0-1.52.88l-1.02-.42a2 2 0 0 0-2.56.86l-.22.38a2 2 0 0 0 .54 2.64l.87.67a7.3 7.3 0 0 0 0 1.76l-.87.67a2 2 0 0 0-.54 2.64l.22.38a2 2 0 0 0 2.56.86l1.02-.42a7 7 0 0 0 1.52.88l.16 1.1a2 2 0 0 0 2 1.72h.44a2 2 0 0 0 2-1.72l.16-1.1a7 7 0 0 0 1.52-.88l1.02.42a2 2 0 0 0 2.56-.86l.22-.38a2 2 0 0 0-.54-2.64l-.87-.67a7.3 7.3 0 0 0 0-1.76l.87-.67a2 2 0 0 0 .54-2.64l-.22-.38a2 2 0 0 0-2.56-.86l-1.02.42a7 7 0 0 0-1.52-.88l-.16-1.1a2 2 0 0 0-2-1.72z"/><circle cx="12" cy="12" r="3"/></svg></span>Settings</button>
+          <button class="nav-link" data-view="claude-ai"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="m12 2 1.8 7.2L21 12l-7.2 1.8L12 21l-1.8-7.2L3 12l7.2-2.8L12 2Z"/><path d="m19 2 .7 2.3L22 5l-2.3.7L19 8l-.7-2.3L16 5l2.3-.7L19 2Z"/></svg></span>Claude AI</button>
+        </nav>
+        <div class="sidebar-bottom">
+          <div class="profile">
+            <div class="avatar">P</div>
+            <div class="profile-info"><strong>PrintPanda Admin</strong><span>Workspace owner</span></div>
+            <span class="profile-menu" aria-hidden="true">...</span>
+          </div>
+        </div>
+      </aside>
+
+      <main class="main-content">
+        <header class="topbar">
+          <button class="mobile-menu" id="mobile-menu" aria-label="Open navigation"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+          <div class="breadcrumb"><strong id="breadcrumb-current">Dashboard</strong></div>
+          <div class="topbar-right"><span class="today-label" id="today-label"></span><span class="topbar-divider"></span><span class="admin-chip"><span class="online-dot"></span> Admin mode</span></div>
+        </header>
+
+        <section class="page-view" id="dashboard-view">
+          <div class="page-heading">
+            <div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR PRINTING BUSINESS</div><h1>Orders<span class="heading-dot">.</span></h1><p class="page-subtitle">Track each print, its cost, and the profit you make.</p></div>
+          </div>
+
+          <section class="panel ledger-panel">
+            <p class="table-scroll-hint">Swipe left or right to view all columns</p>
+            <div class="table-scroll" id="recent-orders"></div>
+          </section>
+          <footer class="page-footer"><span>PRINTPANDA <span class="footer-dot">●</span> MADE FOR THE MAKERS</span><span>All your orders, one place.</span></footer>
+        </section>
+
+        <section class="page-view hidden" id="orders-view">
+          <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> ORDER RECORDS</div><h1>Orders<span class="heading-dot">.</span></h1><p class="page-subtitle">Review every saved order and your running totals.</p></div></div>
+          <div class="order-toolbar">
+            <label class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input id="order-search" type="search" placeholder="Search by date, customer, or model..." /></label>
+            <span class="selection-hint" id="selection-hint">Long-press an order to select it</span>
+            <button class="button button-quiet edit-mode-toggle" id="edit-order-mode" type="button" aria-label="Edit an order" title="Edit an order" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/></svg>
+            </button>
+            <div class="bulk-actions" role="group" aria-label="Selected order actions">
+              <label class="select-all-control"><input class="order-checkbox" id="select-all-orders" type="checkbox" aria-label="Select all visible orders" /> Select all</label>
+              <span id="selection-count" aria-live="polite">0 selected</span>
+              <button class="button button-danger" id="delete-selected" type="button" disabled>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M5 7l1 14h12l1-14M9 7V4h6v3"/></svg>
+                Delete selected
+              </button>
+              <button class="button button-quiet" id="exit-selection-mode" type="button">Done</button>
+            </div>
+          </div>
+          <section class="panel all-orders-panel"><p class="table-scroll-hint">Swipe left or right to view all columns</p><div class="table-scroll" id="all-orders"></div></section>
+          <footer class="page-footer"><span>PRINTPANDA <span class="footer-dot">●</span> MADE FOR THE MAKERS</span><span id="orders-summary"></span></footer>
+        </section>
+
+        <section class="page-view hidden" id="settings-view">
+          <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> COST CALCULATION</div><h1>Settings<span class="heading-dot">.</span></h1><p class="page-subtitle">Set the rates used to calculate each print's production cost.</p></div></div>
+          <section class="panel settings-panel">
+            <div class="panel-heading"><div><h2>Production cost rates</h2><p>These rates are saved in this browser and used for new ledger entries.</p></div></div>
+            <form id="settings-form" class="settings-form">
+              <label class="field"><span>Filament cost per gram (₹) <i>*</i></span><input name="filamentCostPerGram" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+              <label class="field"><span>Machine running cost per hour (₹) <i>*</i></span><input name="machineCostPerHour" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+              <div class="settings-actions"><span class="form-error" id="settings-error" role="alert"></span><button type="submit" class="button button-primary">Save settings</button></div>
+            </form>
+          </section>
+          <footer class="page-footer"><span>PRINTPANDA <span class="footer-dot">●</span> MADE FOR THE MAKERS</span><span>Your cost rates stay on this device.</span></footer>
+        </section>
+
+        <section class="page-view hidden" id="claude-ai-view" aria-label="Claude AI"></section>
+      </main>
+    </div>
+    <div class="sidebar-scrim" id="sidebar-scrim"></div>
+
+    <dialog class="order-dialog" id="order-dialog">
+      <form id="order-form" autocomplete="off">
+        <div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span> PRINT ORDER DETAILS</div><h2><span id="order-dialog-title">New order</span><span class="heading-dot">.</span></h2><p id="order-dialog-description">Enter the print details; production cost is calculated from your settings.</p></div><button type="button" class="icon-button" id="close-dialog" aria-label="Close dialog">×</button></div>
+        <div class="form-grid">
+          <label class="field"><span>Date <i>*</i></span><input name="date" type="date" required /></label>
+          <label class="field"><span>Name <i>*</i></span><input name="customer" autocomplete="off" required maxlength="80" placeholder="Customer name" /></label>
+          <label class="field full-field"><span>Model <i>*</i></span><input name="model" type="text" autocomplete="off" required maxlength="120" placeholder="What did you print?" /></label>
+          <label class="field"><span>Weight (gram) <i>*</i></span><input name="weight" type="number" min="0" step="0.01" required placeholder="0" /></label>
+          <label class="field"><span>Print time <i>*</i></span><div class="time-input-controls"><input name="printHours" type="number" min="0" step="0.01" required /><select name="printTimeUnit" aria-label="Print time unit"><option value="hours">Hours</option><option value="minutes">Minutes</option></select></div></label>
+          <label class="field"><span>Selling price (₹) <i>*</i></span><input name="sellingPrice" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+          <label class="field full-field"><span id="production-cost-label">Production cost (₹)</span><input name="productionCost" type="number" readonly aria-describedby="production-cost-breakdown" /><small class="field-hint" id="production-cost-breakdown"></small></label>
+          <div class="profit-preview full-field"><span>Profit</span><strong id="profit-preview">₹0</strong></div>
+        </div>
+        <div class="form-error" id="form-error" role="alert"></div>
+        <div class="dialog-actions"><button type="button" class="button button-quiet" id="cancel-dialog">Cancel</button><button type="submit" class="button button-primary"><span class="plus">+</span> <span id="order-submit-label">Save entry</span></button></div>
+      </form>
+    </dialog>
+    <div class="toast" id="toast" role="status"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
