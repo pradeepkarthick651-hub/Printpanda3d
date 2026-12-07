@@ -58,6 +58,10 @@
           <div class="order-toolbar">
             <label class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input id="order-search" type="search" placeholder="Search by date, customer, or model..." /></label>
             <span class="selection-hint" id="selection-hint">Long-press an order to select it</span>
+            <div class="order-edit-control">
+              <span class="table-edit-hint" id="order-edit-hint" role="status" aria-live="polite"></span>
+              <button class="icon-button table-edit-button" id="edit-orders-button" type="button" aria-label="Select an order to edit" title="Select an order to edit" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z"/></svg></button>
+            </div>
             <div class="bulk-actions" role="group" aria-label="Selected order actions">
               <label class="select-all-control"><input class="order-checkbox" id="select-all-orders" type="checkbox" aria-label="Select all visible orders" /> Select all</label>
               <span id="selection-count" aria-live="polite">0 selected</span>
@@ -68,7 +72,10 @@
               <button class="button button-quiet" id="exit-selection-mode" type="button">Done</button>
             </div>
           </div>
-          <section class="panel all-orders-panel"><p class="table-scroll-hint">Swipe left or right to view all columns</p><div class="table-scroll" id="all-orders"></div></section>
+          <section class="panel all-orders-panel">
+            <p class="table-scroll-hint">Swipe left or right to view all columns</p>
+            <div class="table-scroll" id="all-orders"></div>
+          </section>
           <footer class="page-footer"><span>PRINTPANDA <span class="footer-dot">●</span> MADE FOR THE MAKERS</span><span id="orders-summary"></span></footer>
         </section>
 
@@ -92,19 +99,19 @@
 
     <dialog class="order-dialog" id="order-dialog">
       <form id="order-form" autocomplete="off">
-        <div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span> PRINT ORDER DETAILS</div><h2>New order<span class="heading-dot">.</span></h2><p>Enter the print details; production cost is calculated from your settings.</p></div><button type="button" class="icon-button" id="close-dialog" aria-label="Close dialog">×</button></div>
+        <div class="dialog-header"><div><div class="eyebrow"><span class="eyebrow-line"></span> PRINT ORDER DETAILS</div><h2><span id="order-dialog-title">New order</span><span class="heading-dot">.</span></h2><p id="order-dialog-description">Enter the print details; production cost is calculated from your settings.</p></div><button type="button" class="icon-button" id="close-dialog" aria-label="Close dialog">×</button></div>
         <div class="form-grid">
           <label class="field"><span>Date <i>*</i></span><input name="date" type="date" required /></label>
           <label class="field"><span>Name <i>*</i></span><input name="customer" autocomplete="off" required maxlength="80" placeholder="Customer name" /></label>
           <label class="field full-field"><span>Model <i>*</i></span><input name="model" type="text" autocomplete="off" required maxlength="120" placeholder="What did you print?" /></label>
           <label class="field"><span>Weight (gram) <i>*</i></span><input name="weight" type="number" min="0" step="0.01" required placeholder="0" /></label>
-          <label class="field"><span>Print time (hours) <i>*</i></span><input name="printHours" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+          <label class="field"><span>Print time <i>*</i></span><span class="print-time-control"><input name="printTimeValue" type="number" min="0" step="any" required placeholder="0" aria-label="Print time value" /><select name="printTimeUnit" aria-label="Print time unit" required><option value="hours">Hours</option><option value="minutes" selected>Minutes</option></select></span></label>
           <label class="field"><span>Selling price (₹) <i>*</i></span><input name="sellingPrice" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
-          <label class="field full-field"><span>Production cost (₹)</span><input name="productionCost" type="number" readonly aria-describedby="production-cost-breakdown" /><small class="field-hint" id="production-cost-breakdown"></small></label>
+          <label class="field full-field"><span>Production cost (₹)</span><input name="productionCost" type="number" min="0" step="0.01" required readonly aria-describedby="production-cost-breakdown" /><small class="field-hint" id="production-cost-breakdown"></small></label>
           <div class="profit-preview full-field"><span>Profit</span><strong id="profit-preview">₹0</strong></div>
         </div>
         <div class="form-error" id="form-error" role="alert"></div>
-        <div class="dialog-actions"><button type="button" class="button button-quiet" id="cancel-dialog">Cancel</button><button type="submit" class="button button-primary"><span class="plus">+</span> Save entry</button></div>
+        <div class="dialog-actions"><button type="button" class="button button-quiet" id="cancel-dialog">Cancel</button><button type="submit" class="button button-primary"><span class="plus">+</span> <span id="save-order-label">Save entry</span></button></div>
       </form>
     </dialog>
     <div class="toast" id="toast" role="status"></div>

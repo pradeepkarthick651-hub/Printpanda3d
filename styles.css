@@ -249,6 +249,12 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
 .select-cell { width: 42px; padding-right: 4px !important; padding-left: 14px !important; text-align: center; }
 #all-orders .ledger-table { min-width: 980px; }
 .all-orders-panel { min-height: 260px; }
+.order-edit-control { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.table-edit-button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.table-edit-hint { color: #d7aaff; font-size: 11px; }
+#orders-view.selecting-order-for-edit #selection-hint { display: none; }
+#orders-view.selecting-order-for-edit #all-orders .ledger-table tbody tr { cursor: pointer; outline: 1px solid rgba(0, 229, 255, .25); outline-offset: -1px; }
+#orders-view.selection-mode #edit-orders-button { display: none; }
 .mobile-totals { display: none; }
 
 .order-dialog { width: min(540px, calc(100vw - 28px)); max-height: 90vh; overflow: auto; padding: 0; border: 1px solid #433352; border-radius: 12px; background: #14101a; color: var(--text); box-shadow: 0 30px 100px rgba(0, 0, 0, .7); }
@@ -264,6 +270,9 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
 .full-field { grid-column: 1 / -1; }
 .field input { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #392e46; border-radius: 6px; outline: none; background: #0c0a10; color: #eee7f5; }
 .field input:focus { border-color: var(--lavender); box-shadow: 0 0 0 3px rgba(0, 229, 255, .12); }
+.print-time-control { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 12px; }
+.field select { width: 100%; min-height: 42px; padding: 9px 11px; border: 1px solid #392e46; border-radius: 6px; outline: none; background: #0c0a10; color: #eee7f5; }
+.field select:focus { border-color: var(--lavender); box-shadow: 0 0 0 3px rgba(0, 229, 255, .12); }
 .form-error { min-height: 19px; margin-top: 8px; color: #d7aaff; font-size: 11px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 9px; padding-top: 13px; border-top: 1px solid #30263a; }
 .button-quiet { border-color: #392e46; background: #21172d; color: #d2c7dc; }
@@ -381,6 +390,7 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
   .page-footer > span:last-child { text-align: right; }
   .order-toolbar { align-items: stretch; flex-direction: column; gap: 9px; margin-bottom: 11px; }
   .search-box { max-width: none; height: 44px; }
+  .order-edit-control { align-self: flex-end; }
   .bulk-actions { justify-content: space-between; }
   .button-danger { min-height: 42px; }
   .bulk-actions { flex-wrap: wrap; }
@@ -396,7 +406,7 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
   .dialog-header h2 { font-size: 22px; }
   .form-grid { grid-template-columns: 1fr; gap: 12px; }
   .field { font-size: 10px; }
-  .field input { min-height: 46px; padding: 8px; font-size: 16px; }
+  .field input, .field select { min-height: 46px; padding: 8px; font-size: 16px; }
   .search-box input { font-size: 16px; }
   .full-field { grid-column: auto; }
   .dialog-actions .button { min-height: 44px; }
@@ -494,9 +504,12 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
 .order-checkbox { accent-color: var(--accent); }
 .order-dialog { border-color: #dfd3ed; background: #fff; color: var(--text); box-shadow: 0 30px 100px rgba(39, 29, 53, .24); }
 .icon-button { border-color: #e2d9ec; background: #f5f0fb; color: #51425f; }
+.table-edit-hint { color: #6432a5; }
 .field { color: #4f435d; }
 .field input { border-color: #ddd4e8; background: #fff; color: var(--text); }
 .field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124, 58, 237, .13); }
+.field select { border-color: #ddd4e8; background: #fff; color: var(--text); }
+.field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124, 58, 237, .13); }
 .field input[readonly] { border-color: #d9c8ef; background: #f5effd; color: #5d2ba6; }
 .form-error { color: #7c3288; }
 .dialog-actions { border-top-color: #eee9f5; }

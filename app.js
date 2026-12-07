@@ -30,6 +30,8 @@ let costSettings = { filamentCostPerGram: 0, machineCostPerHour: 0 };
 let toastTimer;
 const selectedOrderIds = new Set();
 let legacyMigrationCompleted = false;
+let editingOrderId = null;
+let selectingOrderToEdit = false;
 
 function readLegacyOrders() {
   try {
@@ -160,7 +162,7 @@ async function loadOrdersFromFirestore() {
 
 async function saveOrder(order) {
   try {
-    await setDoc(doc(db, ORDERS_COLLECTION, order.id), toFirestoreOrder(order));
+    await setDoc(doc(db, ORDERS_COLLECTION, order.firestoreId || order.id), toFirestoreOrder(order));
   } catch (error) {
     console.error("Could not save order to Firestore:", error);
     throw error;
@@ -273,6 +275,22 @@ function setSelectionMode(enabled) {
   renderOrderList();
 }
 
+function setOrderEditSelection(enabled) {
+  selectingOrderToEdit = enabled;
+  $("#orders-view").classList.toggle("selecting-order-for-edit", enabled);
+  const button = $("#edit-orders-button");
+  const label = enabled ? "Cancel selecting an order to edit" : "Select an order to edit";
+  button.setAttribute("aria-label", label);
+  button.setAttribute("title", label);
+  button.setAttribute("aria-pressed", String(enabled));
+  $("#order-edit-hint").textContent = enabled ? "Select an order row to edit, or click the pencil to cancel." : "";
+}
+
+function openOrderForEditing(order) {
+  setOrderEditSelection(false);
+  openDialog(order);
+}
+
 function updateOrderSelection(event) {
   const checkbox = event.target;
   if (!(checkbox instanceof HTMLInputElement)) return;
@@ -295,7 +313,7 @@ let selectionPress = null;
 
 function startSelectionPress(event) {
   if (!(event.target instanceof Element) || event.button !== 0 ||
-      $("#orders-view").classList.contains("selection-mode")) return;
+      selectingOrderToEdit || $("#orders-view").classList.contains("selection-mode")) return;
   const row = event.target.closest("#all-orders tr[data-order-id]");
   if (!row || event.target.closest("button, input, a")) return;
   clearTimeout(selectionPressTimer);
@@ -366,6 +384,7 @@ async function deleteSelectedOrders() {
 
 function setView(name) {
   const ordersView = name === "orders";
+  if (!ordersView && selectingOrderToEdit) setOrderEditSelection(false);
   if (!ordersView && $("#orders-view").classList.contains("selection-mode")) {
     setSelectionMode(false);
   }
@@ -395,11 +414,32 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
 }
 
-function openDialog() {
+function openDialog(order = null) {
+  if (selectingOrderToEdit) setOrderEditSelection(false);
   $("#sidebar").classList.remove("open");
   $("#sidebar-scrim").classList.remove("show");
   $("#order-form").reset();
-  setDefaultDate();
+  editingOrderId = order ? order.id : null;
+  const productionCostInput = $('[name="productionCost"]', $("#order-form"));
+  productionCostInput.readOnly = !order;
+  productionCostInput.required = Boolean(order);
+  $("#order-dialog-title").textContent = order ? "Edit order" : "New order";
+  $("#order-dialog-description").textContent = order
+    ? "Update this print order and save your changes."
+    : "Enter the print details; production cost is calculated from your settings.";
+  $("#save-order-label").textContent = order ? "Save changes" : "Save entry";
+  if (order) {
+    $('[name="date"]', $("#order-form")).value = order.date;
+    $('[name="customer"]', $("#order-form")).value = order.customer;
+    $('[name="model"]', $("#order-form")).value = order.model;
+    $('[name="weight"]', $("#order-form")).value = order.weight;
+    $('[name="printTimeValue"]', $("#order-form")).value = order.printHours;
+    $('[name="printTimeUnit"]', $("#order-form")).value = "hours";
+    $('[name="sellingPrice"]', $("#order-form")).value = order.sellingPrice;
+    productionCostInput.value = order.productionCost;
+  } else {
+    setDefaultDate();
+  }
   $("#form-error").textContent = "";
   updateProfitPreview();
   $("#order-dialog").showModal();
@@ -408,6 +448,8 @@ function openDialog() {
 
 function closeDialog() {
   $("#order-dialog").close();
+  editingOrderId = null;
+  $('[name="productionCost"]', $("#order-form")).readOnly = true;
 }
 
 async function addOrder(event) {
@@ -415,22 +457,37 @@ async function addOrder(event) {
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const data = new FormData(form);
+  const currentOrder = editingOrderId
+    ? orders.find((order) => order.id === editingOrderId)
+    : null;
+  if (editingOrderId && !currentOrder) {
+    $("#form-error").textContent = "Could not find this order. Close the dialog and try again.";
+    return;
+  }
+  const printTimeValue = Number(data.get("printTimeValue"));
+  const printTimeUnit = String(data.get("printTimeUnit"));
+  const printHours = printTimeHours(printTimeValue, printTimeUnit);
   const order = {
-    id: `PP-${Date.now().toString(36).toUpperCase()}`,
+    ...(currentOrder || {}),
+    id: currentOrder ? currentOrder.id : `PP-${Date.now().toString(36).toUpperCase()}`,
     date: String(data.get("date")),
     customer: String(data.get("customer")).trim(),
     model: String(data.get("model")).trim(),
     weight: Number(data.get("weight")),
-    printHours: Number(data.get("printHours")),
+    printHours,
     sellingPrice: Number(data.get("sellingPrice")),
-    productionCost: productionCostFor(Number(data.get("weight")), Number(data.get("printHours"))),
-    createdAt: Date.now()
+    productionCost: currentOrder
+      ? Number(data.get("productionCost"))
+      : productionCostFor(Number(data.get("weight")), printHours),
+    createdAt: currentOrder ? currentOrder.createdAt : Date.now()
   };
   if (!order.date || !order.customer || !order.model || !Number.isFinite(order.weight) ||
       !Number.isFinite(order.printHours) || !Number.isFinite(order.sellingPrice) ||
       !Number.isFinite(order.productionCost) ||
-      order.weight < 0 || order.printHours < 0 || order.sellingPrice < 0) {
-    $("#form-error").textContent = "Enter a date, name, model, and valid non-negative weight, time, and selling price.";
+      !Number.isFinite(printTimeValue) || printTimeValue < 0 ||
+      !["hours", "minutes"].includes(printTimeUnit) ||
+      order.weight < 0 || order.printHours < 0 || order.sellingPrice < 0 || order.productionCost < 0) {
+    $("#form-error").textContent = "Enter a date, name, model, and valid non-negative weight, time, price, and cost.";
     return;
   }
   try {
@@ -440,13 +497,18 @@ async function addOrder(event) {
       `Could not save this order to Firebase${firebaseErrorCode(error)}. Check your connection and Firestore rules.`;
     return;
   }
-  orders.push({ ...order, firestoreId: order.id });
+  const savedOrder = { ...order, firestoreId: order.firestoreId || order.id };
+  if (currentOrder) {
+    orders = orders.map((existing) => existing.id === currentOrder.id ? savedOrder : existing);
+  } else {
+    orders.push(savedOrder);
+  }
   render();
   form.reset();
   setDefaultDate();
-  updateProfitPreview();
   closeDialog();
-  showToast("Ledger entry saved.");
+  updateProfitPreview();
+  showToast(currentOrder ? "Order changes saved." : "Ledger entry saved.");
 }
 
 function setDefaultDate() {
@@ -460,6 +522,10 @@ function productionCostFor(weight, printHours) {
   return Math.round((total + Number.EPSILON) * 100) / 100;
 }
 
+function printTimeHours(value, unit) {
+  return unit === "minutes" ? value / 60 : value;
+}
+
 function updateProfitPreview() {
   const cost = updateProductionCostPreview();
   const sellingPrice = Number($('[name="sellingPrice"]', $("#order-form")).value) || 0;
@@ -470,12 +536,19 @@ function updateProfitPreview() {
 }
 
 function updateProductionCostPreview() {
+  const productionCostInput = $('[name="productionCost"]', $("#order-form"));
+  if (editingOrderId) {
+    $("#production-cost-breakdown").textContent = "Production cost can be adjusted for this order.";
+    return Number(productionCostInput.value) || 0;
+  }
   const weight = Number($('[name="weight"]', $("#order-form")).value) || 0;
-  const printHours = Number($('[name="printHours"]', $("#order-form")).value) || 0;
+  const printTimeValue = Number($('[name="printTimeValue"]', $("#order-form")).value) || 0;
+  const printTimeUnit = $('[name="printTimeUnit"]', $("#order-form")).value;
+  const printHours = printTimeHours(printTimeValue, printTimeUnit);
   const filamentCost = weight * costSettings.filamentCostPerGram;
   const machineCost = printHours * costSettings.machineCostPerHour;
   const cost = productionCostFor(weight, printHours);
-  $('[name="productionCost"]', $("#order-form")).value = cost.toFixed(2);
+  productionCostInput.value = cost.toFixed(2);
   $("#production-cost-breakdown").textContent =
     `Filament ${formatCurrency(filamentCost)} + machine ${formatCurrency(machineCost)}`;
   return cost;
@@ -536,7 +609,7 @@ setDefaultDate();
 $$(".nav-link").forEach((link) => link.addEventListener("click", () => {
   if (link.dataset.view) setView(link.dataset.view);
 }));
-$("#sidebar-add-order").addEventListener("click", openDialog);
+$("#sidebar-add-order").addEventListener("click", () => openDialog());
 $("#close-dialog").addEventListener("click", closeDialog);
 $("#cancel-dialog").addEventListener("click", closeDialog);
 $("#order-form").addEventListener("submit", addOrder);
@@ -544,6 +617,18 @@ $("#settings-form").addEventListener("submit", saveCostSettings);
 $("#order-search").addEventListener("input", renderOrderList);
 $("#all-orders").addEventListener("change", updateOrderSelection);
 $("#all-orders").addEventListener("pointerdown", startSelectionPress);
+$("#all-orders").addEventListener("click", (event) => {
+  if (!selectingOrderToEdit || !(event.target instanceof Element) ||
+      event.target.closest("button, input, a")) return;
+  const row = event.target.closest("tr[data-order-id]");
+  if (!row) return;
+  const order = orders.find((item) => item.id === row.dataset.orderId);
+  if (!order) {
+    showToast("Could not find this order. Refresh the page and try again.");
+    return;
+  }
+  openOrderForEditing(order);
+});
 document.addEventListener("pointermove", moveSelectionPress);
 document.addEventListener("pointerup", cancelSelectionPress);
 document.addEventListener("pointercancel", cancelSelectionPress);
@@ -555,8 +640,12 @@ $("#all-orders").addEventListener("contextmenu", (event) => {
 $("#select-all-orders").addEventListener("change", updateOrderSelection);
 $("#delete-selected").addEventListener("click", deleteSelectedOrders);
 $("#exit-selection-mode").addEventListener("click", () => setSelectionMode(false));
-$$('[name="sellingPrice"], [name="weight"], [name="printHours"]', $("#order-form"))
-  .forEach((input) => input.addEventListener("input", updateProfitPreview));
+$("#edit-orders-button").addEventListener("click", () => setOrderEditSelection(!selectingOrderToEdit));
+$$('[name="sellingPrice"], [name="weight"], [name="printTimeValue"], [name="printTimeUnit"], [name="productionCost"]', $("#order-form"))
+  .forEach((input) => {
+    input.addEventListener("input", updateProfitPreview);
+    input.addEventListener("change", updateProfitPreview);
+  });
 document.addEventListener("click", (event) => {
   if (event.target.closest(".empty-add-order")) openDialog();
 });
@@ -570,6 +659,10 @@ $("#sidebar-scrim").addEventListener("click", () => {
 });
 $("#order-dialog").addEventListener("click", (event) => {
   if (event.target === $("#order-dialog")) closeDialog();
+});
+$("#order-dialog").addEventListener("cancel", (event) => {
+  event.preventDefault();
+  closeDialog();
 });
 
 async function initializeOrders() {
