@@ -6,6 +6,7 @@ import {
   getDocs,
   getFirestore,
   serverTimestamp,
+  setDoc,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
@@ -21,18 +22,6 @@ const MIGRATION_KEY = "printpanda.firebase-migration.v1";
 const BACKUP_KEY = "printpanda.ledger.v2.backup";
 const COST_SETTINGS_KEY = "printpanda.cost-settings.v1";
 const ORDERS_COLLECTION = "order";
-const TRACKING_COLLECTION = "publicOrderTracking";
-const ORDER_STATUSES = [
-  "Order Received",
-  "Working on Process",
-  "Finished",
-  "Delivered"
-];
-const PAYMENT_STATUSES = [
-  "Amount Received",
-  "Amount Not Received",
-  "Partially Received"
-];
 const firebaseApp = initializeApp(firebaseConfig);
 const db = getFirestore(firebaseApp);
 const firebaseAuth = getAuth(firebaseApp);
@@ -49,15 +38,6 @@ let costSettings = { filamentCostPerGram: 0, machineCostPerHour: 0 };
 let toastTimer;
 const selectedOrderIds = new Set();
 let legacyMigrationCompleted = false;
-let editingOrderId = null;
-let selectingOrderToEdit = false;
-let trackingOrderId = null;
-const updatingOrderFields = new Set();
-let loginAttemptInProgress = false;
-let currentAdminUid = null;
-let authNoticeMessage = "";
-let customerOrderSearchInProgress = false;
-let customerOrderSearchGeneration = 0;
 
 function readLegacyOrders() {
   try {
@@ -93,11 +73,6 @@ function toFirestoreOrder(order) {
     model_name: order.model,
     quantity: Number(order.quantity) || 1,
     requirements: String(order.requirements || ""),
-    customerEmail: String(order.customerEmail || "").trim().toLowerCase(),
-    status: ORDER_STATUSES.includes(order.status) ? order.status : ORDER_STATUSES[0],
-    paymentStatus: PAYMENT_STATUSES.includes(order.paymentStatus)
-      ? order.paymentStatus
-      : PAYMENT_STATUSES[1],
     created_at: serverTimestamp()
   };
 }
@@ -145,11 +120,6 @@ function orderFromSnapshot(snapshot) {
     productionCost: Number(data.productionCost ?? data.production_cost ?? 0),
     quantity: Number(data.quantity) || 1,
     requirements: String(data.requirements || ""),
-    customerEmail: String(data.customerEmail || "").trim().toLowerCase(),
-    status: ORDER_STATUSES.includes(data.status) ? data.status : ORDER_STATUSES[0],
-    paymentStatus: PAYMENT_STATUSES.includes(data.paymentStatus)
-      ? data.paymentStatus
-      : PAYMENT_STATUSES[1],
     createdAt
   };
 }
@@ -216,17 +186,7 @@ async function loadOrdersFromFirestore() {
 
 async function saveOrder(order, isNewOrder) {
   try {
-    const trackingRef = doc(db, TRACKING_COLLECTION, order.id);
-    const trackingSnapshot = isNewOrder ? null : await getDoc(trackingRef);
-    const batch = writeBatch(db);
-    batch.set(
-      doc(db, ORDERS_COLLECTION, order.firestoreId || order.id),
-      toFirestoreOrder(order)
-    );
-    if (isNewOrder || trackingSnapshot?.exists()) {
-      batch.set(trackingRef, toPublicOrderTracking(order));
-    }
-    await batch.commit();
+    await setDoc(doc(db, ORDERS_COLLECTION, order.id), toFirestoreOrder(order));
   } catch (error) {
     console.error("Could not save order to Firestore:", error);
     throw error;
@@ -276,10 +236,8 @@ function tableMarkup(list, selectable = false) {
     return `<div class="empty-state"><div class="empty-art">✳</div><h3>Your ledger is ready</h3><p>Add your first print order to track its weight, print time, selling price, cost, and profit.</p><button class="button button-primary empty-add-order"><span class="plus">+</span> Add first order</button></div>`;
   }
   return `<table class="orders-table ledger-table">
-    <thead><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th>Date</th><th>Name</th><th>Model</th><th>Weight (gram)</th><th>Print time</th><th>Selling price</th><th>Production cost</th><th>Profit</th><th>CURRENT STATUS</th>${selectable ? "<th>CHECK STATUS</th>" : ""}</tr></thead>
-    <tbody>${list.map((order) => {
-      const isComplete = order.status === "Delivered" && order.paymentStatus === "Amount Received";
-      return `<tr data-order-id="${escapeHTML(order.id)}">
+    <thead><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th>Date</th><th>Name</th><th>Model</th><th>Weight (gram)</th><th>Print time</th><th>Selling price</th><th>Production cost</th><th>Profit</th></tr></thead>
+    <tbody>${list.map((order) => `<tr data-order-id="${escapeHTML(order.id)}">
       ${selectable ? `<td class="select-cell" data-label="Select"><input class="order-checkbox" type="checkbox" data-order-id="${escapeHTML(order.id)}" aria-label="Select ${escapeHTML(order.customer)}" ${selectedOrderIds.has(order.id) ? "checked" : ""} /></td>` : ""}
       <td data-label="Date">${escapeHTML(formatDate(order.date))}</td>
       <td class="ledger-name" data-label="Name">${escapeHTML(order.customer)}</td>
@@ -289,11 +247,8 @@ function tableMarkup(list, selectable = false) {
       <td class="numeric-cell" data-label="Selling price">${escapeHTML(formatCurrency(order.sellingPrice))}</td>
       <td class="numeric-cell" data-label="Production cost">${escapeHTML(formatCurrency(order.productionCost))}</td>
       <td class="numeric-cell ${profitFor(order) < 0 ? "negative-profit" : "positive-profit"}" data-label="Profit">${escapeHTML(formatCurrency(profitFor(order)))}</td>
-      <td data-label="CURRENT STATUS"><span class="completion-indicator ${isComplete ? "is-complete" : "not-complete"}" role="img" aria-label="${isComplete ? "Completed" : "Not completed"}">${isComplete ? "✓" : "—"}</span></td>
-      ${selectable ? `<td data-label="CHECK STATUS"><button class="button button-quiet view-status-button" type="button" data-order-id="${escapeHTML(order.id)}">View Status</button></td>` : ""}
-    </tr>`;
-    }).join("")}</tbody>
-    <tfoot><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th colspan="3">TOTAL <span>${list.length} ${list.length === 1 ? "entry" : "entries"}</span></th><td class="numeric-cell">${escapeHTML(formatWeight(totals.weight))}</td><td></td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.sellingPrice))}</td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.productionCost))}</td><td class="numeric-cell ${totals.profit < 0 ? "negative-profit" : "positive-profit"}">${escapeHTML(formatCurrency(totals.profit))}</td><td></td>${selectable ? "<td></td>" : ""}</tr></tfoot>
+    </tr>`).join("")}</tbody>
+    <tfoot><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th colspan="3">TOTAL <span>${list.length} ${list.length === 1 ? "entry" : "entries"}</span></th><td class="numeric-cell">${escapeHTML(formatWeight(totals.weight))}</td><td></td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.sellingPrice))}</td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.productionCost))}</td><td class="numeric-cell ${totals.profit < 0 ? "negative-profit" : "positive-profit"}">${escapeHTML(formatCurrency(totals.profit))}</td></tr></tfoot>
   </table><div class="mobile-totals">
     <div class="mobile-totals-heading"><strong>Filtered totals</strong><span>${list.length} ${list.length === 1 ? "order" : "orders"}</span></div>
     <div><span>Total weight</span><strong>${escapeHTML(formatWeight(totals.weight))} g</strong></div>
@@ -319,94 +274,10 @@ function renderOrderList() {
 
 function getFilteredOrders() {
   const query = $("#order-search").value.trim().toLowerCase();
-  const filter = $("#order-status-filter").value;
   return [...orders].filter((order) =>
-    (filter === "all" ||
-      (filter.startsWith("order:") && order.status === filter.slice("order:".length)) ||
-      (filter.startsWith("payment:") && order.paymentStatus === filter.slice("payment:".length))) &&
-    [order.date, formatDate(order.date), order.customer, order.model, order.status, order.paymentStatus]
+    [order.date, formatDate(order.date), order.customer, order.model]
       .some((value) => String(value || "").toLowerCase().includes(query))
   ).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
-}
-
-function openTrackingDialog(order) {
-  trackingOrderId = order.id;
-  renderTrackingDialog(order);
-  const dialog = $("#tracking-dialog");
-  if (!dialog.open) dialog.showModal();
-}
-
-function viewOrderStatus(event) {
-  if (!(event.target instanceof Element)) return;
-  const statusButton = event.target.closest(".view-status-button");
-  if (!statusButton) return;
-  const order = orders.find((item) => item.id === statusButton.dataset.orderId);
-  if (!order) {
-    showToast("Could not find this order. Refresh the page and try again.");
-    return;
-  }
-  openTrackingDialog(order);
-}
-
-function renderTrackingDialog(order) {
-  $("#tracking-order-name").textContent = `${order.customer} · ${order.model}`;
-  $("#tracking-current-status").textContent = order.status;
-  $("#payment-status").value = order.paymentStatus;
-  $("#payment-status").disabled = updatingOrderFields.has(`${order.id}:paymentStatus`);
-  $("#tracking-timeline").innerHTML = ORDER_STATUSES.map((status, index) => {
-    const currentIndex = ORDER_STATUSES.indexOf(order.status);
-    const state = index < currentIndex ? "completed" : index === currentIndex ? "current" : "upcoming";
-    const disabled = updatingOrderFields.has(`${order.id}:status`);
-    return `<li class="timeline-step ${state}">
-      <button class="timeline-stage" type="button" data-status="${escapeHTML(status)}" ${index === currentIndex || disabled ? "disabled" : ""} ${index === currentIndex ? 'aria-current="step"' : ""}>
-        <span class="timeline-marker" aria-hidden="true">${index < currentIndex ? "✓" : index + 1}</span>
-        <span class="timeline-stage-label">${escapeHTML(status)}</span>
-        ${index === currentIndex ? '<span class="timeline-current-label">Current</span>' : ""}
-      </button>
-    </li>`;
-  }).join("");
-}
-
-async function updateOrderField(orderId, field, value) {
-  const order = orders.find((item) => item.id === orderId);
-  if (!order || order[field] === value) return;
-
-  const updateKey = `${orderId}:${field}`;
-  if (updatingOrderFields.has(updateKey)) return;
-  if (field === "status" && value === "Delivered" &&
-      !window.confirm(`Mark ${order.customer}'s order as Delivered?`)) return;
-
-  const previousValue = order[field];
-  updatingOrderFields.add(updateKey);
-  orders = orders.map((item) => item.id === orderId ? { ...item, [field]: value } : item);
-  render();
-  if (trackingOrderId === orderId) {
-    renderTrackingDialog(orders.find((item) => item.id === orderId));
-  }
-
-  try {
-    const trackingRef = doc(db, TRACKING_COLLECTION, order.id);
-    const trackingSnapshot = field === "status" ? await getDoc(trackingRef) : null;
-    const batch = writeBatch(db);
-    batch.update(
-      doc(db, ORDERS_COLLECTION, order.firestoreId || order.id),
-      { [field]: value }
-    );
-    if (trackingSnapshot?.exists()) {
-      batch.update(trackingRef, { status: value });
-    }
-    await batch.commit();
-    showToast(field === "status" ? `Order status updated to ${value}.` : `Payment status updated to ${value}.`);
-  } catch (error) {
-    console.error(`Could not update order ${field} in Firestore:`, error);
-    orders = orders.map((item) => item.id === orderId ? { ...item, [field]: previousValue } : item);
-    showToast(`Could not save the ${field === "status" ? "order" : "payment"} status${firebaseErrorCode(error)}. Check your connection and Firestore rules.`);
-  } finally {
-    updatingOrderFields.delete(updateKey);
-    render();
-    const updatedOrder = orders.find((item) => item.id === orderId);
-    if (trackingOrderId === orderId && updatedOrder) renderTrackingDialog(updatedOrder);
-  }
 }
 
 function updateSelectionControls(visibleOrders) {
@@ -576,33 +447,7 @@ function openDialog(order = null) {
   $("#sidebar").classList.remove("open");
   $("#sidebar-scrim").classList.remove("show");
   $("#order-form").reset();
-  editingOrderId = order ? order.id : null;
-  $('[name="orderId"]', $("#order-form")).value = order
-    ? order.id
-    : generateTrackingId();
-  const productionCostInput = $('[name="productionCost"]', $("#order-form"));
-  productionCostInput.readOnly = !order;
-  productionCostInput.required = Boolean(order);
-  $("#order-dialog-title").textContent = order ? "Edit order" : "New order";
-  $("#order-dialog-description").textContent = order
-    ? "Update this print order and save your changes."
-    : "Enter the print details; production cost is calculated from your settings.";
-  $("#save-order-label").textContent = order ? "Save changes" : "Save entry";
-  if (order) {
-    $('[name="date"]', $("#order-form")).value = order.date;
-    $('[name="customer"]', $("#order-form")).value = order.customer;
-    $('[name="model"]', $("#order-form")).value = order.model;
-    $('[name="weight"]', $("#order-form")).value = order.weight;
-    $('[name="printTimeDecimal"]', $("#order-form")).value = order.printHours;
-    const printTimeWholeHours = Math.floor(order.printHours);
-    $('[name="printHours"]', $("#order-form")).value = printTimeWholeHours;
-    $('[name="printMinutes"]', $("#order-form")).value =
-      (order.printHours - printTimeWholeHours) * 60;
-    $('[name="sellingPrice"]', $("#order-form")).value = order.sellingPrice;
-    productionCostInput.value = order.productionCost;
-  } else {
-    setDefaultDate();
-  }
+  setDefaultDate();
   $("#form-error").textContent = "";
   updateProfitPreview();
   $("#order-dialog").showModal();
@@ -620,20 +465,8 @@ async function addOrder(event) {
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const data = new FormData(form);
-  const currentOrder = editingOrderId
-    ? orders.find((order) => order.id === editingOrderId)
-    : null;
-  if (editingOrderId && !currentOrder) {
-    $("#form-error").textContent = "Could not find this order. Close the dialog and try again.";
-    return;
-  }
-  const printHoursValue = String(data.get("printHours"));
-  const printMinutesValue = String(data.get("printMinutes"));
-  const printHours = printTimeHours(Number(printHoursValue) || 0, Number(printMinutesValue) || 0);
-  const orderId = String(data.get("orderId") || "").trim();
   const order = {
-    ...(currentOrder || {}),
-    id: currentOrder ? currentOrder.id : orderId,
+    id: `PP-${Date.now().toString(36).toUpperCase()}`,
     date: String(data.get("date")),
     customer: String(data.get("customer")).trim(),
     model: String(data.get("model")).trim(),
@@ -651,10 +484,8 @@ async function addOrder(event) {
       !order.customer || !order.model || !Number.isFinite(order.weight) ||
       !Number.isFinite(order.printHours) || !Number.isFinite(order.sellingPrice) ||
       !Number.isFinite(order.productionCost) ||
-      (!printHoursValue && !printMinutesValue) ||
-      !Number.isFinite(Number(printHoursValue)) || !Number.isFinite(Number(printMinutesValue)) ||
-      order.weight < 0 || order.printHours < 0 || order.sellingPrice < 0 || order.productionCost < 0) {
-    $("#form-error").textContent = "Enter a valid order ID, date, name, model, and non-negative weight, time, price, and cost.";
+      order.weight < 0 || order.printHours < 0 || order.sellingPrice < 0) {
+    $("#form-error").textContent = "Enter a date, name, model, and valid non-negative weight, time, and selling price.";
     return;
   }
   try {
@@ -673,9 +504,9 @@ async function addOrder(event) {
   render();
   form.reset();
   setDefaultDate();
-  closeDialog();
   updateProfitPreview();
-  showToast(currentOrder ? "Order changes saved." : "Ledger entry saved.");
+  closeDialog();
+  showToast("Ledger entry saved.");
 }
 
 function setDefaultDate() {
@@ -1035,80 +866,6 @@ $("#sidebar-scrim").addEventListener("click", () => {
 });
 $("#order-dialog").addEventListener("click", (event) => {
   if (event.target === $("#order-dialog")) closeDialog();
-});
-$("#order-dialog").addEventListener("cancel", (event) => {
-  event.preventDefault();
-  closeDialog();
-});
-$("#close-tracking-dialog").addEventListener("click", () => $("#tracking-dialog").close());
-$("#tracking-dialog").addEventListener("close", () => {
-  trackingOrderId = null;
-});
-$("#tracking-dialog").addEventListener("click", (event) => {
-  if (event.target === $("#tracking-dialog")) $("#tracking-dialog").close();
-});
-$("#tracking-timeline").addEventListener("click", (event) => {
-  if (!(event.target instanceof Element)) return;
-  const stageButton = event.target.closest("button[data-status]");
-  if (stageButton && trackingOrderId) {
-    void updateOrderField(trackingOrderId, "status", stageButton.dataset.status);
-  }
-});
-$("#payment-status").addEventListener("change", (event) => {
-  if (trackingOrderId) {
-    void updateOrderField(trackingOrderId, "paymentStatus", event.currentTarget.value);
-  }
-});
-$("#choose-admin-login").addEventListener("click", () => setAuthMode("admin"));
-$("#choose-customer-login").addEventListener("click", showCustomerTrackingPage);
-
-async function authenticate(action) {
-  loginAttemptInProgress = true;
-  authNoticeMessage = "";
-  $("#auth-notice").textContent = "";
-  $("#admin-login-error").textContent = "";
-  try {
-    const credential = await action();
-    await routeAuthenticatedUser(credential.user);
-  } catch (error) {
-    console.error("Authentication failed:", error);
-    $("#admin-login-error").textContent = authErrorMessage(error);
-  } finally {
-    loginAttemptInProgress = false;
-  }
-}
-
-$("#admin-login-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!event.currentTarget.reportValidity()) return;
-  const data = new FormData(event.currentTarget);
-  void authenticate(
-    () => signInWithEmailAndPassword(firebaseAuth, String(data.get("email")).trim(), String(data.get("password")))
-  );
-});
-$("#customer-order-lookup").addEventListener("submit", findCustomerOrder);
-$("#admin-signout").addEventListener("click", async () => {
-  try {
-    await signOut(firebaseAuth);
-  } catch (error) {
-    console.error("Could not sign out the admin:", error);
-    showToast(`Could not sign out${firebaseErrorCode(error)}. Try again.`);
-  }
-});
-$("#customer-signout").addEventListener("click", () => showAuthScreen());
-onAuthStateChanged(firebaseAuth, (user) => {
-  if (loginAttemptInProgress) return;
-  if (!user) {
-    trackingOrderId = null;
-    currentAdminUid = null;
-    orders = [];
-    if ($("#customer-view").classList.contains("hidden")) showAuthScreen();
-    return;
-  }
-  void routeAuthenticatedUser(user).catch((error) => {
-    console.error("Could not restore the signed-in session:", error);
-    showAuthScreen(null, `Could not restore your session${firebaseErrorCode(error)}. Sign in again.`);
-  });
 });
 
 async function initializeOrders() {
