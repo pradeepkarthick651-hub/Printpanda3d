@@ -2,8 +2,40 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isAdmin() {
+      return request.auth != null && request.auth.token.admin == true;
+    }
+
+    function hasValidTrackingData(trackingId) {
+      return request.resource.data.keys().hasAll([
+          'orderId', 'date', 'model', 'quantity', 'status'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'orderId', 'date', 'model', 'quantity', 'status'
+        ])
+        && request.resource.data.orderId == trackingId
+        && request.resource.data.date is string
+        && request.resource.data.model is string
+        && request.resource.data.quantity is number
+        && request.resource.data.quantity >= 1
+        && request.resource.data.status in [
+          'Order Received',
+          'Working on Process',
+          'Finished',
+          'Delivered'
+        ];
+    }
+
     match /order/{orderId} {
-      allow read, write: if true;
+      allow get, list: if isAdmin();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /publicOrderTracking/{trackingId} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if isAdmin() && hasValidTrackingData(trackingId);
+      allow delete: if isAdmin();
     }
   }
 }

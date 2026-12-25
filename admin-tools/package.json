@@ -1,0 +1,13 @@
+{
+  "name": "printpanda-admin-tools",
+  "private": true,
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "grant-admin": "node set-admin-claim.cjs"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.0"
+  }
+}
