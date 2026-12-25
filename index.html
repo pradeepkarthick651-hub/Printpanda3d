@@ -108,6 +108,20 @@
           <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> ORDER RECORDS</div><h1>Orders<span class="heading-dot">.</span></h1></div></div>
           <div class="order-toolbar">
             <label class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input id="order-search" type="search" placeholder="Search by date, customer, or model..." /></label>
+            <label class="status-filter"><span>Filter status</span><select id="order-status-filter" aria-label="Filter orders by status">
+              <option value="all">All order and payment statuses</option>
+              <optgroup label="Order status">
+                <option value="order:Order Received">Order Received</option>
+                <option value="order:Working on Process">Working on Process</option>
+                <option value="order:Finished">Finished</option>
+                <option value="order:Delivered">Delivered</option>
+              </optgroup>
+              <optgroup label="Payment status">
+                <option value="payment:Amount Received">Amount Received</option>
+                <option value="payment:Amount Not Received">Amount Not Received</option>
+                <option value="payment:Partially Received">Partially Received</option>
+              </optgroup>
+            </select></label>
             <span class="selection-hint" id="selection-hint">Long-press an order to select it</span>
             <div class="order-edit-control">
               <span class="table-edit-hint" id="order-edit-hint" role="status" aria-live="polite"></span>

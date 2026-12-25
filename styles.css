@@ -642,3 +642,237 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
   font-weight: 600;
 }
 .profit-preview strong { font: 600 15px "Sora", sans-serif; }
+
+.auth-view {
+  display: grid;
+  min-height: 100vh;
+  min-height: 100svh;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(124, 58, 237, .1), transparent 55%),
+    var(--bg);
+}
+.auth-card {
+  width: min(100%, 430px);
+  padding: clamp(24px, 6vw, 40px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 18px 55px rgba(39, 29, 53, .1);
+}
+.auth-brand {
+  display: flex;
+  width: fit-content;
+  align-items: center;
+  gap: 11px;
+  margin: 0 auto 28px;
+  color: var(--text);
+  text-decoration: none;
+  font: 700 21px "Sora", sans-serif;
+  letter-spacing: -.5px;
+}
+.auth-brand img {
+  display: block;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  object-fit: contain;
+}
+.auth-brand-dot { color: var(--accent); }
+.auth-eyebrow {
+  margin: 0 0 9px;
+  color: var(--accent-dark);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.2px;
+}
+.auth-card h1, .customer-main h1 {
+  margin: 0;
+  color: var(--text);
+  font: 600 clamp(26px, 7vw, 32px)/1.2 "Sora", sans-serif;
+  letter-spacing: -1px;
+}
+.auth-subtitle, .customer-intro {
+  margin: 9px 0 21px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.auth-role-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+  margin-bottom: 16px;
+}
+.auth-role-button, .customer-signout {
+  min-height: 43px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.auth-role-button:hover, .customer-signout:hover { border-color: var(--accent); }
+.auth-role-button.active {
+  border-color: var(--accent);
+  background: var(--lavender-pale);
+  color: var(--accent-dark);
+}
+.auth-form { display: grid; gap: 13px; margin-top: 15px; }
+.auth-field { display: grid; gap: 7px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.auth-field input {
+  width: 100%;
+  min-height: 43px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  outline: none;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+.auth-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124, 58, 237, .12); }
+.auth-submit {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.auth-submit:hover { background: var(--accent-dark); }
+.auth-submit:disabled { cursor: wait; opacity: .72; }
+.auth-error, .auth-notice {
+  min-height: 0;
+  margin: 0;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.auth-notice { margin-top: 12px; color: var(--muted); }
+
+.customer-view {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 0 22px 56px;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(124, 58, 237, .08), transparent 45%),
+    var(--bg);
+}
+.customer-view .auth-brand { margin: 0; }
+.customer-header {
+  display: flex;
+  max-width: 1100px;
+  min-height: 82px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 auto;
+  border-bottom: 1px solid var(--line);
+}
+.customer-signout { min-height: 37px; }
+.customer-main { width: min(100%, 620px); margin: 58px auto 0; }
+.customer-intro { margin-bottom: 24px; }
+.order-lookup-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 11px;
+}
+.order-lookup-form .auth-submit { min-width: 120px; }
+.customer-search-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.search-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid #e4d9f1;
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: search-spin .7s linear infinite;
+}
+@keyframes search-spin { to { transform: rotate(360deg); } }
+.customer-order-card {
+  margin-top: 25px;
+  padding: clamp(17px, 4vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 35px rgba(39, 29, 53, .08);
+}
+.customer-order-heading h2 { margin: 0; font: 600 20px "Sora", sans-serif; }
+.customer-order-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 11px;
+  margin: 18px 0 0;
+}
+.customer-order-details > div {
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fcfbfe;
+}
+.customer-order-details dt { color: var(--muted); font-size: 11px; }
+.customer-order-details dd {
+  margin: 5px 0 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.customer-order-details #customer-order-status { color: var(--accent-dark); }
+.customer-timeline { display: grid; gap: 0; margin: 23px 0 0; padding: 0; list-style: none; }
+.customer-timeline-step {
+  position: relative;
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  gap: 12px;
+  color: var(--faint);
+  font-size: 13px;
+}
+.customer-timeline-marker {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  font-size: 11px;
+  font-weight: 700;
+}
+.customer-timeline-step.completed, .customer-timeline-step.current { color: var(--text); }
+.customer-timeline-step.completed .customer-timeline-marker,
+.customer-timeline-step.current .customer-timeline-marker {
+  border-color: var(--accent);
+  background: var(--lavender-pale);
+  color: var(--accent-dark);
+}
+.customer-timeline-current { margin-left: auto; color: var(--accent-dark); font-size: 11px; font-weight: 600; }
+
+@media (max-width: 620px) {
+  .auth-view { padding: 16px; }
+  .customer-view { padding: 0 16px 35px; }
+  .customer-header { min-height: 68px; }
+  .customer-header .auth-brand { gap: 8px; font-size: 17px; }
+  .customer-header .auth-brand img { width: 38px; height: 38px; flex-basis: 38px; }
+  .customer-main { margin-top: 38px; }
+  .order-lookup-form, .customer-order-details { grid-template-columns: 1fr; }
+  .order-lookup-form .auth-submit { width: 100%; }
+}
