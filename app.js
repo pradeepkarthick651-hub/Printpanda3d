@@ -20,6 +20,7 @@ const STORAGE_KEY = "printpanda.ledger.v2";
 const MIGRATION_KEY = "printpanda.firebase-migration.v1";
 const BACKUP_KEY = "printpanda.ledger.v2.backup";
 const COST_SETTINGS_KEY = "printpanda.cost-settings.v1";
+const REGULAR_PRODUCTS_KEY = "printpanda.regular-products.v1";
 const ORDERS_COLLECTION = "order";
 const TRACKING_COLLECTION = "publicOrderTracking";
 const ORDER_STATUSES = [
@@ -58,6 +59,40 @@ let customerOrderSearchGeneration = 0;
 let loginAttemptInProgress = false;
 let currentAdminUid = null;
 let authNoticeMessage = "";
+let regularProducts = [];
+let editingRegularProductId = null;
+
+function loadRegularProducts() {
+  try {
+    const saved = localStorage.getItem(REGULAR_PRODUCTS_KEY);
+    const parsed = saved ? JSON.parse(saved) : [];
+    regularProducts = Array.isArray(parsed) ? parsed.filter((product) =>
+      product && typeof product.id === "string" && typeof product.name === "string" &&
+      Number.isFinite(Number(product.weight)) && Number(product.weight) >= 0 &&
+      Number.isFinite(Number(product.price)) && Number(product.price) >= 0
+    ).map((product) => ({
+      id: product.id,
+      name: product.name.trim(),
+      weight: Number(product.weight),
+      price: Number(product.price),
+      printHours: Number(product.printHours) >= 0 ? Number(product.printHours) : 0,
+      productionCost: Number.isFinite(Number(product.productionCost)) && Number(product.productionCost) >= 0
+        ? Number(product.productionCost)
+        : 0
+    })) : [];
+  } catch (error) {
+    console.error("Could not load regular products:", error);
+    regularProducts = [];
+  }
+}
+
+function saveRegularProducts() {
+  localStorage.setItem(REGULAR_PRODUCTS_KEY, JSON.stringify(regularProducts));
+}
+
+function regularProductId() {
+  return crypto.randomUUID ? crypto.randomUUID() : `product-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
 
 function readLegacyOrders() {
   try {
@@ -112,10 +147,24 @@ function toPublicOrderTracking(order) {
 }
 
 function generateTrackingId() {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  const randomPart = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `PP-${randomPart.toUpperCase()}`;
+  const usedIds = new Set(orders.map((order) => String(order.id)));
+  const availableIdCount = 9000 - [...usedIds].filter((id) => /^\d{4}$/.test(id)).length;
+  if (availableIdCount <= 0) {
+    throw new Error("All four-digit order IDs are currently in use.");
+  }
+
+  const randomValues = new Uint32Array(1);
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    crypto.getRandomValues(randomValues);
+    const id = String(1000 + (randomValues[0] % 9000));
+    if (!usedIds.has(id)) return id;
+  }
+
+  for (let id = 1000; id <= 9999; id += 1) {
+    const candidate = String(id);
+    if (!usedIds.has(candidate)) return candidate;
+  }
+  throw new Error("Could not generate an available order ID.");
 }
 
 function timestampToMillis(value) {
@@ -275,11 +324,10 @@ function tableMarkup(list, selectable = false) {
     return `<div class="empty-state"><div class="empty-art">✳</div><h3>Your ledger is ready</h3><p>Add your first print order to track its weight, print time, selling price, cost, and profit.</p><button class="button button-primary empty-add-order"><span class="plus">+</span> Add first order</button></div>`;
   }
   return `<table class="orders-table ledger-table">
-    <thead><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th>Date</th><th>Order ID</th><th>Name</th><th>Model</th><th>Weight (gram)</th><th>Print time</th><th>Selling price</th><th>Production cost</th><th>Profit</th><th>Current status</th>${selectable ? "<th>Update status</th>" : ""}</tr></thead>
+    <thead><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th>Date</th><th>Name</th><th>Model</th><th>Weight (gram)</th><th>Print time</th><th>Selling price</th><th>Production cost</th><th>Profit</th><th>Order ID</th><th>Current status</th>${selectable ? "<th>View status</th>" : ""}</tr></thead>
     <tbody>${list.map((order) => `<tr data-order-id="${escapeHTML(order.id)}">
       ${selectable ? `<td class="select-cell" data-label="Select"><input class="order-checkbox" type="checkbox" data-order-id="${escapeHTML(order.id)}" aria-label="Select ${escapeHTML(order.customer)}" ${selectedOrderIds.has(order.id) ? "checked" : ""} /></td>` : ""}
       <td data-label="Date">${escapeHTML(formatDate(order.date))}</td>
-      <td data-label="Order ID">${escapeHTML(order.id)}</td>
       <td class="ledger-name" data-label="Name">${escapeHTML(order.customer)}</td>
       <td data-label="Model">${escapeHTML(order.model)}</td>
       <td class="numeric-cell" data-label="Weight">${escapeHTML(formatWeight(order.weight))} g</td>
@@ -287,10 +335,11 @@ function tableMarkup(list, selectable = false) {
       <td class="numeric-cell" data-label="Selling price">${escapeHTML(formatCurrency(order.sellingPrice))}</td>
       <td class="numeric-cell" data-label="Production cost">${escapeHTML(formatCurrency(order.productionCost))}</td>
       <td class="numeric-cell ${profitFor(order) < 0 ? "negative-profit" : "positive-profit"}" data-label="Profit">${escapeHTML(formatCurrency(profitFor(order)))}</td>
+      <td data-label="Order ID">${escapeHTML(order.id)}</td>
       <td data-label="Current status">${escapeHTML(order.status)}</td>
-      ${selectable ? `<td data-label="Update status"><button class="button button-quiet view-status-button" type="button" data-order-id="${escapeHTML(order.id)}">Update status</button></td>` : ""}
+      ${selectable ? `<td data-label="View status"><button class="button button-quiet view-status-button" type="button" data-order-id="${escapeHTML(order.id)}">View status</button></td>` : ""}
     </tr>`).join("")}</tbody>
-    <tfoot><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th colspan="4">TOTAL <span>${list.length} ${list.length === 1 ? "entry" : "entries"}</span></th><td class="numeric-cell">${escapeHTML(formatWeight(totals.weight))}</td><td></td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.sellingPrice))}</td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.productionCost))}</td><td class="numeric-cell ${totals.profit < 0 ? "negative-profit" : "positive-profit"}">${escapeHTML(formatCurrency(totals.profit))}</td><td></td>${selectable ? "<td></td>" : ""}</tr></tfoot>
+     <tfoot><tr>${selectable ? '<th class="select-cell"></th>' : ""}<th colspan="3">TOTAL <span>${list.length} ${list.length === 1 ? "entry" : "entries"}</span></th><td class="numeric-cell">${escapeHTML(formatWeight(totals.weight))}</td><td></td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.sellingPrice))}</td><td class="numeric-cell">${escapeHTML(formatCurrency(totals.productionCost))}</td><td class="numeric-cell ${totals.profit < 0 ? "negative-profit" : "positive-profit"}">${escapeHTML(formatCurrency(totals.profit))}</td><td></td><td></td>${selectable ? "<td></td>" : ""}</tr></tfoot>
   </table><div class="mobile-totals">
     <div class="mobile-totals-heading"><strong>Filtered totals</strong><span>${list.length} ${list.length === 1 ? "order" : "orders"}</span></div>
     <div><span>Total weight</span><strong>${escapeHTML(formatWeight(totals.weight))} g</strong></div>
@@ -315,13 +364,19 @@ function renderOrderList() {
 }
 
 function getFilteredOrders() {
-  const query = $("#order-search").value.trim().toLowerCase();
+  const query = String($("#order-search").value || "").trim().toLowerCase();
   const filter = $("#order-status-filter").value;
   return [...orders].filter((order) =>
     (filter === "all" ||
       (filter.startsWith("order:") && order.status === filter.slice("order:".length)) ||
       (filter.startsWith("payment:") && order.paymentStatus === filter.slice("payment:".length))) &&
-    [order.date, formatDate(order.date), order.id, order.customer, order.model, order.status, order.paymentStatus]
+    [
+      order.date, formatDate(order.date), order.id, order.customer, order.model,
+      order.status, order.paymentStatus, order.weight, formatWeight(order.weight),
+      order.printHours, formatPrintTime(order.printHours), order.sellingPrice,
+      formatCurrency(order.sellingPrice), order.productionCost, formatCurrency(order.productionCost),
+      profitFor(order), formatCurrency(profitFor(order))
+    ]
       .some((value) => String(value || "").toLowerCase().includes(query))
   ).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 }
@@ -529,6 +584,148 @@ async function deleteSelectedOrders() {
   }
 }
 
+function renderRegularProducts() {
+  const grid = $("#regular-products-grid");
+  if (!regularProducts.length) {
+    grid.innerHTML = '<div class="regular-products-empty"><strong>No regular products yet.</strong><span>Add a product to reuse its details for future orders.</span></div>';
+    return;
+  }
+  grid.innerHTML = regularProducts.map((product) => `
+    <article class="regular-product-card" data-product-id="${escapeHTML(product.id)}" tabindex="0" role="button" aria-label="Create an order for ${escapeHTML(product.name)}">
+      <div class="regular-product-card-heading"><h3>${escapeHTML(product.name)}</h3><span class="regular-product-price">${escapeHTML(formatCurrency(product.price))}</span></div>
+      <div class="regular-product-meta"><span>Print time <strong>${escapeHTML(formatPrintTime(product.printHours))}</strong></span><span>Weight <strong>${escapeHTML(formatWeight(product.weight))} g</strong></span><span>Cost <strong>${escapeHTML(formatCurrency(product.productionCost))}</strong></span></div>
+      <div class="regular-product-card-actions"><button type="button" class="button button-quiet regular-product-edit" data-product-id="${escapeHTML(product.id)}">Edit</button><button type="button" class="button button-danger regular-product-delete" data-product-id="${escapeHTML(product.id)}">Delete</button></div>
+    </article>`).join("");
+}
+
+function resetRegularProductForm() {
+  editingRegularProductId = null;
+  $("#regular-product-form").reset();
+  $("#regular-product-form-title").textContent = "Add regular product";
+  $("#save-regular-product-label").textContent = "Save product";
+  $("#cancel-regular-product-edit").classList.add("hidden");
+  $("#regular-product-error").textContent = "";
+  updateRegularProductCost();
+}
+
+function regularProductPrintHours(dataOrFormData) {
+  const decimalValue = String(dataOrFormData.get("regularPrintTimeDecimal") || "").trim();
+  if (decimalValue) return Number(decimalValue);
+  const hours = Number(dataOrFormData.get("regularPrintHours")) || 0;
+  const minutes = Number(dataOrFormData.get("regularPrintMinutes")) || 0;
+  return printTimeHours(hours, minutes);
+}
+
+function syncRegularProductTimePartsFromDecimal() {
+  const form = $("#regular-product-form");
+  const decimalInput = $('[name="regularPrintTimeDecimal"]', form);
+  const hoursInput = $('[name="regularPrintHours"]', form);
+  const minutesInput = $('[name="regularPrintMinutes"]', form);
+  if (!decimalInput.value) {
+    hoursInput.value = "";
+    minutesInput.value = "";
+    return;
+  }
+  const decimalHours = Number(decimalInput.value);
+  if (!Number.isFinite(decimalHours) || decimalHours < 0) return;
+  const hours = Math.floor(decimalHours);
+  const minutes = Number(((decimalHours - hours) * 60).toFixed(8));
+  hoursInput.value = String(hours);
+  minutesInput.value = String(minutes);
+}
+
+function syncRegularProductTimeDecimalFromParts() {
+  const form = $("#regular-product-form");
+  const decimalInput = $('[name="regularPrintTimeDecimal"]', form);
+  const hoursInput = $('[name="regularPrintHours"]', form);
+  const minutesInput = $('[name="regularPrintMinutes"]', form);
+  if (!hoursInput.value && !minutesInput.value) {
+    decimalInput.value = "";
+    return;
+  }
+  decimalInput.value = String(Number(printTimeHours(Number(hoursInput.value) || 0, Number(minutesInput.value) || 0).toFixed(8)));
+}
+
+function updateRegularProductCost() {
+  const form = $("#regular-product-form");
+  if (!form) return;
+  const weight = Number($('[name="weight"]', form).value) || 0;
+  const printHours = regularProductPrintHours(new FormData(form));
+  const cost = productionCostFor(weight, printHours);
+  $('[name="regularProductionCost"]', form).value = cost;
+  $("#regular-production-cost-hint").textContent = `Calculated from ${formatWeight(weight)} g and ${formatPrintTime(printHours)} using Settings.`;
+}
+
+function editRegularProduct(product) {
+  editingRegularProductId = product.id;
+  const form = $("#regular-product-form");
+  $('[name="name"]', form).value = product.name;
+  $('[name="weight"]', form).value = product.weight;
+  $('[name="price"]', form).value = product.price;
+  $('[name="regularPrintTimeDecimal"]', form).value = product.printHours;
+  syncRegularProductTimePartsFromDecimal();
+  $('[name="regularProductionCost"]', form).value = product.productionCost;
+  updateRegularProductCost();
+  $("#regular-product-form-title").textContent = "Edit regular product";
+  $("#save-regular-product-label").textContent = "Update product";
+  $("#cancel-regular-product-edit").classList.remove("hidden");
+  $("#regular-product-error").textContent = "";
+  $('[name="name"]', form).focus();
+}
+
+function saveRegularProduct(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  if (!form.reportValidity()) return;
+  const data = new FormData(form);
+  const printHoursValue = String(data.get("regularPrintTimeDecimal") || "").trim();
+  const printHours = regularProductPrintHours(data);
+  const product = {
+    id: editingRegularProductId || regularProductId(),
+    name: String(data.get("name") || "").trim(),
+    weight: Number(data.get("weight")),
+    price: Number(data.get("price")),
+    printHours,
+    productionCost: Number(data.get("regularProductionCost"))
+  };
+  if (!product.name || !printHoursValue || !Number.isFinite(product.printHours) || product.printHours < 0 ||
+      !Number.isFinite(product.weight) || product.weight < 0 ||
+      !Number.isFinite(product.price) || product.price < 0 ||
+      !Number.isFinite(product.productionCost) || product.productionCost < 0) {
+    $("#regular-product-error").textContent = "Enter a valid product name, print time, weight, price, and production cost.";
+    return;
+  }
+  const wasEditing = Boolean(editingRegularProductId);
+  if (wasEditing) {
+    regularProducts = regularProducts.map((item) => item.id === product.id ? product : item);
+  } else {
+    regularProducts.push(product);
+  }
+  try {
+    saveRegularProducts();
+  } catch (error) {
+    $("#regular-product-error").textContent = "Could not save this product in browser storage.";
+    return;
+  }
+  renderRegularProducts();
+  resetRegularProductForm();
+  showToast(wasEditing ? "Regular product updated." : "Regular product saved.");
+}
+
+function deleteRegularProduct(product) {
+  if (!window.confirm(`Delete ${product.name}?`)) return;
+  regularProducts = regularProducts.filter((item) => item.id !== product.id);
+  saveRegularProducts();
+  if (editingRegularProductId === product.id) resetRegularProductForm();
+  renderRegularProducts();
+  showToast("Regular product deleted.");
+}
+
+function openRegularProductOrder(product) {
+  setView("dashboard");
+  openDialog(null, product);
+}
+
 function setView(name) {
   const ordersView = name === "orders";
   if (!ordersView && selectingOrderToEdit) setOrderEditSelection(false);
@@ -538,6 +735,7 @@ function setView(name) {
   const views = {
     dashboard: "#dashboard-view",
     orders: "#orders-view",
+    "regular-order": "#regular-order-view",
     settings: "#settings-view",
     "claude-ai": "#claude-ai-view"
   };
@@ -546,6 +744,7 @@ function setView(name) {
   });
   $$(".nav-link").forEach((link) => link.classList.toggle("active", link.dataset.view === name));
   const pageTitle = name === "settings" ? "Settings" :
+    name === "regular-order" ? "Regular Order" :
     name === "claude-ai" ? "Claude AI" : ordersView ? "Orders" : "Dashboard";
   $("#breadcrumb-current").textContent = pageTitle;
   document.title = `PrintPanda3D — ${pageTitle}`;
@@ -561,17 +760,23 @@ function showToast(message) {
   toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
 }
 
-function openDialog(order = null) {
+function openDialog(order = null, product = null) {
   if (selectingOrderToEdit) setOrderEditSelection(false);
   $("#sidebar").classList.remove("open");
   $("#sidebar-scrim").classList.remove("show");
   $("#order-form").reset();
   editingOrderId = order ? order.id : null;
-  $('[name="orderId"]', $("#order-form")).value = order ? order.id : generateTrackingId();
+  try {
+    $('[name="orderId"]', $("#order-form")).value = order ? order.id : generateTrackingId();
+  } catch (error) {
+    showToast("No four-digit order IDs are available.");
+    return;
+  }
   if (order) {
     $('[name="date"]', $("#order-form")).value = order.date;
     $('[name="customer"]', $("#order-form")).value = order.customer;
     $('[name="model"]', $("#order-form")).value = order.model;
+    $('[name="quantity"]', $("#order-form")).value = order.quantity || 1;
     $('[name="weight"]', $("#order-form")).value = order.weight;
     $('[name="printTimeDecimal"]', $("#order-form")).value = order.printHours;
     syncPrintTimePartsFromDecimal();
@@ -581,6 +786,15 @@ function openDialog(order = null) {
     $("#save-order-label").textContent = "Save changes";
   } else {
     setDefaultDate();
+    $('[name="quantity"]', $("#order-form")).value = 1;
+    if (product) {
+      $('[name="model"]', $("#order-form")).value = product.name;
+      $('[name="weight"]', $("#order-form")).value = product.weight;
+      $('[name="sellingPrice"]', $("#order-form")).value = product.price;
+      $('[name="printTimeDecimal"]', $("#order-form")).value = product.printHours;
+      syncPrintTimePartsFromDecimal();
+      $('[name="productionCost"]', $("#order-form")).value = product.productionCost;
+    }
     $("#order-dialog-title").textContent = "New order";
     $("#save-order-label").textContent = "Save entry";
   }
@@ -617,6 +831,7 @@ async function addOrder(event) {
     date: String(data.get("date")),
     customer: String(data.get("customer")).trim(),
     model: String(data.get("model")).trim(),
+    quantity: Number(data.get("quantity")),
     weight: Number(data.get("weight")),
     printHours,
     sellingPrice: Number(data.get("sellingPrice")),
@@ -627,7 +842,8 @@ async function addOrder(event) {
     paymentStatus: currentOrder ? currentOrder.paymentStatus : PAYMENT_STATUSES[1],
     createdAt: currentOrder ? currentOrder.createdAt : Date.now()
   };
-  if (!order.id || !order.date ||
+  if (!order.id || (!currentOrder && !/^\d{4}$/.test(order.id)) || !order.date ||
+      !Number.isInteger(order.quantity) || order.quantity < 1 ||
       !order.customer || !order.model || !Number.isFinite(order.weight) ||
       !Number.isFinite(order.printHours) || !Number.isFinite(order.sellingPrice) ||
       !Number.isFinite(order.productionCost) ||
@@ -906,7 +1122,7 @@ async function findCustomerOrder(event) {
     errorElement.textContent = "Enter an Order ID to search.";
     return;
   }
-  if (orderId.includes("/") || orderId.length > 120) {
+  if (!/^\d{4}$/.test(orderId) && (orderId.length > 120 || orderId.includes("/"))) {
     errorElement.textContent = "Enter a valid Order ID.";
     return;
   }
@@ -939,6 +1155,8 @@ $("#today-label").textContent = new Intl.DateTimeFormat("en-IN", {
   weekday: "short", day: "numeric", month: "short", year: "numeric"
 }).format(new Date());
 loadCostSettings();
+loadRegularProducts();
+renderRegularProducts();
 $('[name="filamentCostPerGram"]', $("#settings-form")).value = costSettings.filamentCostPerGram;
 $('[name="machineCostPerHour"]', $("#settings-form")).value = costSettings.machineCostPerHour;
 setDefaultDate();
@@ -950,7 +1168,58 @@ $("#close-dialog").addEventListener("click", closeDialog);
 $("#cancel-dialog").addEventListener("click", closeDialog);
 $("#order-form").addEventListener("submit", addOrder);
 $("#settings-form").addEventListener("submit", saveCostSettings);
+$("#regular-product-form").addEventListener("submit", saveRegularProduct);
+$("#cancel-regular-product-edit").addEventListener("click", resetRegularProductForm);
+const regularProductTimeDecimal = $('[name="regularPrintTimeDecimal"]', $("#regular-product-form"));
+regularProductTimeDecimal.addEventListener("input", () => {
+  syncRegularProductTimePartsFromDecimal();
+  updateRegularProductCost();
+});
+regularProductTimeDecimal.addEventListener("change", () => {
+  syncRegularProductTimePartsFromDecimal();
+  updateRegularProductCost();
+});
+$$('[name="regularPrintHours"], [name="regularPrintMinutes"]', $("#regular-product-form")).forEach((input) => {
+  input.addEventListener("input", () => {
+    syncRegularProductTimeDecimalFromParts();
+    updateRegularProductCost();
+  });
+  input.addEventListener("change", () => {
+    syncRegularProductTimeDecimalFromParts();
+    updateRegularProductCost();
+  });
+});
+$$('[name="weight"]', $("#regular-product-form")).forEach((input) => {
+  input.addEventListener("input", updateRegularProductCost);
+  input.addEventListener("change", updateRegularProductCost);
+});
+updateRegularProductCost();
+$("#regular-products-grid").addEventListener("click", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const productId = event.target.closest("[data-product-id]")?.dataset.productId;
+  const product = regularProducts.find((item) => item.id === productId);
+  if (!product) return;
+  if (event.target.closest(".regular-product-edit")) {
+    editRegularProduct(product);
+  } else if (event.target.closest(".regular-product-delete")) {
+    deleteRegularProduct(product);
+  } else if (event.target.closest(".regular-product-card")) {
+    openRegularProductOrder(product);
+  }
+});
+$("#regular-products-grid").addEventListener("keydown", (event) => {
+  if (!(event.target instanceof Element) || !["Enter", " "].includes(event.key)) return;
+  const card = event.target.closest(".regular-product-card");
+  if (!card || event.target.closest("button")) return;
+  event.preventDefault();
+  const product = regularProducts.find((item) => item.id === card.dataset.productId);
+  if (product) openRegularProductOrder(product);
+});
 $("#order-search").addEventListener("input", renderOrderList);
+$("#order-search").addEventListener("search", renderOrderList);
+$("#order-search").addEventListener("keyup", (event) => {
+  if (event.key === "Escape") renderOrderList();
+});
 $("#order-status-filter").addEventListener("change", renderOrderList);
 $("#all-orders").addEventListener("change", updateOrderSelection);
 $("#all-orders").addEventListener("pointerdown", startSelectionPress);

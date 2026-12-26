@@ -44,7 +44,7 @@
         <h1>Track your order<span class="auth-brand-dot">.</span></h1>
         <p class="customer-intro">Enter your Order ID to see the latest progress.</p>
         <form class="order-lookup-form" id="customer-order-lookup">
-          <label class="auth-field">Order ID<input name="orderId" type="text" autocomplete="off" required placeholder="Enter your Order ID" /></label>
+          <label class="auth-field">Order ID<input name="orderId" type="text" inputmode="numeric" autocomplete="off" required placeholder="Enter your Order ID" /></label>
           <button class="auth-submit" type="submit">Search</button>
         </form>
         <p class="customer-search-loading hidden" id="customer-order-loading" role="status"><span class="search-spinner" aria-hidden="true"></span> Searching for your order...</p>
@@ -73,6 +73,7 @@
           <button class="nav-link active" data-view="dashboard"><span class="nav-icon"><svg viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></span>Dashboard</button>
           <button class="nav-link" data-view="orders"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M8 4h-3a1 1 0 0 0-1 1v15a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V5a1 1 0 0 0-1-1h-3"/><rect x="8" y="2.5" width="8" height="4" rx="1.5"/></svg></span>Orders<span class="nav-count" id="order-nav-count">0</span></button>
           <button class="nav-link" id="sidebar-add-order" type="button"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span>New order</button>
+          <button class="nav-link" data-view="regular-order"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M4 6.5h16M4 12h16M4 17.5h16"/><circle cx="7" cy="6.5" r="1"/><circle cx="7" cy="12" r="1"/><circle cx="7" cy="17.5" r="1"/></svg></span>Regular Order</button>
           <button class="nav-link" data-view="settings"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 1.72l-.16 1.1a7 7 0 0 0-1.52.88l-1.02-.42a2 2 0 0 0-2.56.86l-.22.38a2 2 0 0 0 .54 2.64l.87.67a7.3 7.3 0 0 0 0 1.76l-.87.67a2 2 0 0 0-.54 2.64l.22.38a2 2 0 0 0 2.56.86l1.02-.42a7 7 0 0 0 1.52.88l.16 1.1a2 2 0 0 0 2 1.72h.44a2 2 0 0 0 2-1.72l.16-1.1a7 7 0 0 0 1.52-.88l1.02.42a2 2 0 0 0 2.56-.86l.22-.38a2 2 0 0 0-.54-2.64l-.87-.67a7.3 7.3 0 0 0 0-1.76l.87-.67a2 2 0 0 0 .54-2.64l-.22-.38a2 2 0 0 0-2.56-.86l-1.02.42a7 7 0 0 0-1.52-.88l-.16-1.1a2 2 0 0 0-2-1.72z"/><circle cx="12" cy="12" r="3"/></svg></span>Settings</button>
           <button class="nav-link" data-view="claude-ai"><span class="nav-icon"><svg viewBox="0 0 24 24"><path d="m12 2 1.8 7.2L21 12l-7.2 1.8L12 21l-1.8-7.2L3 12l7.2-2.8L12 2Z"/><path d="m19 2 .7 2.3L22 5l-2.3.7L19 8l-.7-2.3L16 5l2.3-.7L19 2Z"/></svg></span>Claude AI</button>
         </nav>
@@ -107,7 +108,7 @@
         <section class="page-view hidden" id="orders-view">
           <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> ORDER RECORDS</div><h1>Orders<span class="heading-dot">.</span></h1></div></div>
           <div class="order-toolbar">
-            <label class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input id="order-search" type="search" placeholder="Search by date, customer, or model..." /></label>
+            <label class="search-box"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 4 4"/></svg><input id="order-search" type="search" aria-label="Search orders" placeholder="Search orders by ID, customer, model, or status..." /></label>
             <label class="status-filter"><span>Filter status</span><select id="order-status-filter" aria-label="Filter orders by status">
               <option value="all">All order and payment statuses</option>
               <optgroup label="Order status">
@@ -144,6 +145,33 @@
           <footer class="page-footer"><span>PRINTPANDA <span class="footer-dot">●</span> MADE FOR THE MAKERS</span><span id="orders-summary"></span></footer>
         </section>
 
+        <section class="page-view hidden" id="regular-order-view">
+          <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> SAVED PRODUCTS</div><h1>Regular Order<span class="heading-dot">.</span></h1><p class="page-subtitle">Save frequently printed products and click one to start a new order.</p></div></div>
+          <div class="regular-order-layout">
+            <section class="panel regular-product-form-panel">
+              <div class="panel-heading"><div><h2 id="regular-product-form-title">Add regular product</h2><p>Product details are filled into the existing New order form.</p></div></div>
+              <form id="regular-product-form" class="regular-product-form">
+                <label class="field"><span>Product name <i>*</i></span><input name="name" type="text" required maxlength="120" placeholder="e.g. Panda keychain" /></label>
+                <label class="field"><span>Weight (gram) <i>*</i></span><input name="weight" type="number" min="0" step="0.01" required placeholder="0" /></label>
+                <label class="field"><span>Price (₹) <i>*</i></span><input name="price" type="number" min="0" step="0.01" required placeholder="0.00" /></label>
+                <div class="field full-field print-time-field regular-product-time-field">
+                  <span>Print time <i>*</i></span>
+                  <div class="decimal-time-control"><input name="regularPrintTimeDecimal" type="number" min="0" step="any" placeholder="e.g. 1.8" /><span>hours</span></div>
+                  <div class="print-time-control"><input name="regularPrintHours" type="number" min="0" step="1" placeholder="0" aria-label="Regular product print time hours" /><span>hr</span><input name="regularPrintMinutes" type="number" min="0" max="59" step="any" placeholder="0" aria-label="Regular product print time minutes" /><span>mins</span></div>
+                  <small class="field-hint">Print time is used to calculate production cost.</small>
+                </div>
+                <label class="field full-field"><span>Production cost (₹)</span><input name="regularProductionCost" type="number" min="0" step="0.01" required readonly /><small class="field-hint" id="regular-production-cost-hint"></small></label>
+                <div class="regular-product-actions"><span class="form-error" id="regular-product-error" role="alert"></span><button type="button" class="button button-quiet hidden" id="cancel-regular-product-edit">Cancel edit</button><button type="submit" class="button button-primary"><span class="plus">+</span> <span id="save-regular-product-label">Save product</span></button></div>
+              </form>
+            </section>
+            <section class="panel regular-products-panel">
+              <div class="panel-heading"><div><h2>Your regular products</h2><p>Click a product card to create an order.</p></div></div>
+              <div class="regular-products-grid" id="regular-products-grid"></div>
+            </section>
+          </div>
+          <footer class="page-footer"><span>PRINTPANDA <span class="footer-dot">●</span> MADE FOR THE MAKERS</span><span>Reusable product templates stay on this device.</span></footer>
+        </section>
+
         <section class="page-view hidden" id="settings-view">
           <div class="page-heading"><div><div class="eyebrow"><span class="eyebrow-line"></span> COST CALCULATION</div><h1>Settings<span class="heading-dot">.</span></h1><p class="page-subtitle">Set the rates used to calculate each print's production cost.</p></div></div>
           <section class="panel settings-panel">
@@ -168,8 +196,9 @@
         <div class="form-grid">
           <label class="field"><span>Date <i>*</i></span><input name="date" type="date" required /></label>
           <label class="field"><span>Name <i>*</i></span><input name="customer" autocomplete="off" required maxlength="80" placeholder="Customer name" /></label>
-          <label class="field full-field"><span>Order ID <i>*</i></span><input name="orderId" type="text" required readonly aria-describedby="order-id-hint" /><small class="field-hint" id="order-id-hint">Share this ID with the customer so they can track the order.</small></label>
+          <label class="field full-field"><span>Order ID <i>*</i></span><input name="orderId" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required readonly aria-describedby="order-id-hint" /><small class="field-hint" id="order-id-hint">A random 4-digit ID to share with the customer.</small></label>
           <label class="field full-field"><span>Model <i>*</i></span><input name="model" type="text" autocomplete="off" required maxlength="120" placeholder="What did you print?" /></label>
+          <label class="field"><span>Quantity <i>*</i></span><input name="quantity" type="number" min="1" step="1" required placeholder="1" /></label>
           <label class="field"><span>Weight (gram) <i>*</i></span><input name="weight" type="number" min="0" step="0.01" required placeholder="0" /></label>
           <div class="field full-field print-time-field">
             <span>Print time <i>*</i></span>
