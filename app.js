@@ -364,20 +364,24 @@ function renderOrderList() {
 }
 
 function getFilteredOrders() {
-  const query = String($("#order-search").value || "").trim().toLowerCase();
+  const queryTokens = String($("#order-search").value || "")
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .filter(Boolean);
   const filter = $("#order-status-filter").value;
   return [...orders].filter((order) =>
     (filter === "all" ||
       (filter.startsWith("order:") && order.status === filter.slice("order:".length)) ||
       (filter.startsWith("payment:") && order.paymentStatus === filter.slice("payment:".length))) &&
-    [
+    queryTokens.every((queryToken) => [
       order.date, formatDate(order.date), order.id, order.customer, order.model,
       order.status, order.paymentStatus, order.weight, formatWeight(order.weight),
       order.printHours, formatPrintTime(order.printHours), order.sellingPrice,
       formatCurrency(order.sellingPrice), order.productionCost, formatCurrency(order.productionCost),
       profitFor(order), formatCurrency(profitFor(order))
     ]
-      .some((value) => String(value || "").toLowerCase().includes(query))
+      .some((value) => String(value ?? "").toLowerCase().includes(queryToken)))
   ).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
 }
 
@@ -1326,10 +1330,18 @@ $("#admin-signout").addEventListener("click", async () => {
 });
 
 async function authenticate(action) {
+  if (loginAttemptInProgress) return;
   loginAttemptInProgress = true;
   authNoticeMessage = "";
   $("#auth-notice").textContent = "";
   $("#admin-login-error").textContent = "";
+  const submitButton = $("#admin-login-form button[type=\"submit\"]");
+  submitButton.disabled = true;
+  submitButton.classList.add("is-loading");
+  submitButton.setAttribute("aria-busy", "true");
+  submitButton.setAttribute("aria-label", "Signing in");
+  $(".auth-submit-label").classList.add("hidden");
+  $(".auth-submit-loading").classList.remove("hidden");
   try {
     const credential = await action();
     await routeAuthenticatedUser(credential.user);
@@ -1338,6 +1350,12 @@ async function authenticate(action) {
     $("#admin-login-error").textContent = authErrorMessage(error);
   } finally {
     loginAttemptInProgress = false;
+    submitButton.disabled = false;
+    submitButton.classList.remove("is-loading");
+    submitButton.removeAttribute("aria-busy");
+    submitButton.setAttribute("aria-label", "Sign in as admin");
+    $(".auth-submit-label").classList.remove("hidden");
+    $(".auth-submit-loading").classList.add("hidden");
   }
 }
 

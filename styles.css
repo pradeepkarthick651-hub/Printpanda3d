@@ -236,8 +236,13 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
 .orders-heading { margin-bottom: 24px; }
 .order-toolbar { display: flex; align-items: center; gap: 12px; margin-bottom: 13px; }
 .search-box { display: flex; max-width: 390px; height: 42px; flex: 1; align-items: center; gap: 10px; padding: 0 12px; border: 1px solid #392e46; border-radius: 7px; background: #120e17; color: #aa9db7; }
+.search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124, 58, 237, .14); }
 .search-box input { width: 100%; border: 0; outline: 0; background: none; color: var(--text); font-size: 12px; }
 .search-box input::placeholder { color: #82758f; }
+.status-filter { display: grid; min-width: 220px; gap: 4px; color: #a89bb4; font-size: 9px; font-weight: 700; letter-spacing: .45px; text-transform: uppercase; }
+.status-filter select { min-height: 42px; padding: 0 34px 0 12px; border: 1px solid var(--line); border-radius: 7px; outline: 0; background: var(--surface); color: var(--text); font: 500 12px inherit; cursor: pointer; }
+.status-filter select:hover { border-color: var(--accent); }
+.status-filter select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(124, 58, 237, .14); }
 .bulk-actions { display: flex; align-items: center; gap: 11px; color: #a89bb4; font-size: 11px; white-space: nowrap; }
 .select-all-control { display: inline-flex; min-height: 38px; align-items: center; gap: 6px; color: #c8bed2; }
 .button-danger { min-height: 40px; padding: 0 13px; border-color: #7041a5; background: #39214f; color: #d7aaff; }
@@ -749,6 +754,26 @@ h1 { margin: 0 0 8px; font: 600 36px "Sora", sans-serif; letter-spacing: -1.35px
 }
 .auth-submit:hover { background: var(--accent-dark); }
 .auth-submit:disabled { cursor: wait; opacity: .72; }
+.auth-submit.is-loading,
+.auth-submit.is-loading:hover { background: #f3efff; color: var(--accent); }
+.auth-submit-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.auth-submit-loading span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: auth-dot-bounce .9s ease-in-out infinite;
+}
+.auth-submit-loading span:nth-child(2) { animation-delay: .12s; }
+.auth-submit-loading span:nth-child(3) { animation-delay: .24s; }
+@keyframes auth-dot-bounce {
+  0%, 60%, 100% { transform: translateY(0); }
+  30% { transform: translateY(-5px); }
+}
 .auth-error, .auth-notice {
   min-height: 0;
   margin: 0;

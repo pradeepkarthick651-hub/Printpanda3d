@@ -28,7 +28,12 @@
           <label class="auth-field">Admin email<input name="email" type="email" autocomplete="username" required /></label>
           <label class="auth-field">Password<input name="password" type="password" autocomplete="current-password" required /></label>
           <p class="auth-error" id="admin-login-error" role="alert"></p>
-          <button class="auth-submit" type="submit">Sign in as admin</button>
+          <button class="auth-submit" type="submit" aria-label="Sign in as admin">
+            <span class="auth-submit-label">Sign in as admin</span>
+            <span class="auth-submit-loading hidden" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </span>
+          </button>
         </form>
         <p class="auth-notice" id="auth-notice" role="status" aria-live="polite"></p>
       </div>
@@ -95,7 +100,8 @@
 
         <section class="page-view" id="dashboard-view">
           <div class="page-heading">
-            <div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR PRINTING BUSINESS</div><h1>Orders<span class="heading-dot">.</span></h1></div>
+            <div><div class="eyebrow"><span class="eyebrow-line"></span> YOUR PRINTING BUSINESS</div><h1>Dashboard
+            <span class="heading-dot">.</span></h1></div>
           </div>
 
           <section class="panel ledger-panel">
