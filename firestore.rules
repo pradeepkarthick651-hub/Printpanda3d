@@ -31,6 +31,11 @@ service cloud.firestore {
       allow create, update, delete: if isAdmin();
     }
 
+    match /adminSettings/{adminUid} {
+      allow get, create, update: if isAdmin() && request.auth.uid == adminUid;
+      allow delete: if isAdmin() && request.auth.uid == adminUid;
+    }
+
     match /publicOrderTracking/{trackingId} {
       allow get: if true;
       allow list: if false;

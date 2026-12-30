@@ -6,7 +6,9 @@ import {
   getDocs,
   getFirestore,
   serverTimestamp,
-  writeBatch
+  writeBatch,
+  setDoc,
+  onSnapshot
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   getAuth,
@@ -23,6 +25,7 @@ const COST_SETTINGS_KEY = "printpanda.cost-settings.v1";
 const REGULAR_PRODUCTS_KEY = "printpanda.regular-products.v1";
 const ORDERS_COLLECTION = "order";
 const TRACKING_COLLECTION = "publicOrderTracking";
+const ADMIN_SETTINGS_COLLECTION = "adminSettings";
 const ORDER_STATUSES = [
   "Order Received",
   "Working on Process",
@@ -61,25 +64,31 @@ let currentAdminUid = null;
 let authNoticeMessage = "";
 let regularProducts = [];
 let editingRegularProductId = null;
+let settingsSyncUnsubscribe = null;
+let settingsSyncGeneration = 0;
+
+function normalizeRegularProducts(value) {
+  return Array.isArray(value) ? value.filter((product) =>
+    product && typeof product.id === "string" && typeof product.name === "string" &&
+    Number.isFinite(Number(product.weight)) && Number(product.weight) >= 0 &&
+    Number.isFinite(Number(product.price)) && Number(product.price) >= 0
+  ).map((product) => ({
+    id: product.id,
+    name: product.name.trim(),
+    weight: Number(product.weight),
+    price: Number(product.price),
+    printHours: Number(product.printHours) >= 0 ? Number(product.printHours) : 0,
+    productionCost: Number.isFinite(Number(product.productionCost)) && Number(product.productionCost) >= 0
+      ? Number(product.productionCost)
+      : 0
+  })) : [];
+}
 
 function loadRegularProducts() {
   try {
     const saved = localStorage.getItem(REGULAR_PRODUCTS_KEY);
     const parsed = saved ? JSON.parse(saved) : [];
-    regularProducts = Array.isArray(parsed) ? parsed.filter((product) =>
-      product && typeof product.id === "string" && typeof product.name === "string" &&
-      Number.isFinite(Number(product.weight)) && Number(product.weight) >= 0 &&
-      Number.isFinite(Number(product.price)) && Number(product.price) >= 0
-    ).map((product) => ({
-      id: product.id,
-      name: product.name.trim(),
-      weight: Number(product.weight),
-      price: Number(product.price),
-      printHours: Number(product.printHours) >= 0 ? Number(product.printHours) : 0,
-      productionCost: Number.isFinite(Number(product.productionCost)) && Number(product.productionCost) >= 0
-        ? Number(product.productionCost)
-        : 0
-    })) : [];
+    regularProducts = normalizeRegularProducts(parsed);
   } catch (error) {
     console.error("Could not load regular products:", error);
     regularProducts = [];
@@ -88,6 +97,73 @@ function loadRegularProducts() {
 
 function saveRegularProducts() {
   localStorage.setItem(REGULAR_PRODUCTS_KEY, JSON.stringify(regularProducts));
+}
+
+function normalizeCostSettings(value) {
+  const filamentCostPerGram = Number(value?.filamentCostPerGram);
+  const machineCostPerHour = Number(value?.machineCostPerHour);
+  if (!Number.isFinite(filamentCostPerGram) || filamentCostPerGram < 0 ||
+      !Number.isFinite(machineCostPerHour) || machineCostPerHour < 0) return null;
+  return { filamentCostPerGram, machineCostPerHour };
+}
+
+function localSettingsSnapshot() {
+  return { costSettings, regularProducts };
+}
+
+function saveSettingsToLocalStorage() {
+  try {
+    localStorage.setItem(COST_SETTINGS_KEY, JSON.stringify(costSettings));
+    localStorage.setItem(REGULAR_PRODUCTS_KEY, JSON.stringify(regularProducts));
+  } catch (error) {
+    console.error("Could not cache synced settings locally:", error);
+  }
+}
+
+function applySyncedSettings(data) {
+  const nextCostSettings = normalizeCostSettings(data?.costSettings);
+  if (nextCostSettings) costSettings = nextCostSettings;
+  regularProducts = normalizeRegularProducts(data?.regularProducts);
+  saveSettingsToLocalStorage();
+  $('[name="filamentCostPerGram"]', $("#settings-form")).value = costSettings.filamentCostPerGram;
+  $('[name="machineCostPerHour"]', $("#settings-form")).value = costSettings.machineCostPerHour;
+  renderRegularProducts();
+  updateRegularProductCost();
+  updateProfitPreview();
+}
+
+async function syncSettingsToFirestore() {
+  if (!currentAdminUid) return;
+  await setDoc(doc(db, ADMIN_SETTINGS_COLLECTION, currentAdminUid), {
+    ...localSettingsSnapshot(),
+    updatedAt: serverTimestamp()
+  });
+}
+
+function stopSettingsSync() {
+  settingsSyncGeneration += 1;
+  if (settingsSyncUnsubscribe) settingsSyncUnsubscribe();
+  settingsSyncUnsubscribe = null;
+}
+
+async function initializeSettingsSync(uid) {
+  stopSettingsSync();
+  const syncGeneration = settingsSyncGeneration;
+  const settingsRef = doc(db, ADMIN_SETTINGS_COLLECTION, uid);
+  const snapshot = await getDoc(settingsRef);
+  if (syncGeneration !== settingsSyncGeneration || uid !== currentAdminUid) return;
+  if (snapshot.exists()) {
+    applySyncedSettings(snapshot.data());
+  } else {
+    await syncSettingsToFirestore();
+  }
+  if (syncGeneration !== settingsSyncGeneration || uid !== currentAdminUid) return;
+  settingsSyncUnsubscribe = onSnapshot(settingsRef, (updatedSnapshot) => {
+    if (!updatedSnapshot.exists() || uid !== currentAdminUid) return;
+    applySyncedSettings(updatedSnapshot.data());
+  }, (error) => {
+    console.error("Could not listen for synced settings:", error);
+  });
 }
 
 function regularProductId() {
@@ -677,7 +753,7 @@ function editRegularProduct(product) {
   $('[name="name"]', form).focus();
 }
 
-function saveRegularProduct(event) {
+async function saveRegularProduct(event) {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
@@ -707,8 +783,9 @@ function saveRegularProduct(event) {
   }
   try {
     saveRegularProducts();
+    await syncSettingsToFirestore();
   } catch (error) {
-    $("#regular-product-error").textContent = "Could not save this product in browser storage.";
+    $("#regular-product-error").textContent = `Could not save this product${firebaseErrorCode(error)}. Check your connection.`;
     return;
   }
   renderRegularProducts();
@@ -716,10 +793,19 @@ function saveRegularProduct(event) {
   showToast(wasEditing ? "Regular product updated." : "Regular product saved.");
 }
 
-function deleteRegularProduct(product) {
+async function deleteRegularProduct(product) {
   if (!window.confirm(`Delete ${product.name}?`)) return;
+  const previousProducts = regularProducts;
   regularProducts = regularProducts.filter((item) => item.id !== product.id);
-  saveRegularProducts();
+  try {
+    saveRegularProducts();
+    await syncSettingsToFirestore();
+  } catch (error) {
+    regularProducts = previousProducts;
+    renderRegularProducts();
+    showToast(`Could not delete the product${firebaseErrorCode(error)}.`);
+    return;
+  }
   if (editingRegularProductId === product.id) resetRegularProductForm();
   renderRegularProducts();
   showToast("Regular product deleted.");
@@ -969,7 +1055,7 @@ function loadCostSettings() {
   }
 }
 
-function saveCostSettings(event) {
+async function saveCostSettings(event) {
   event.preventDefault();
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
@@ -985,12 +1071,14 @@ function saveCostSettings(event) {
   }
   try {
     localStorage.setItem(COST_SETTINGS_KEY, JSON.stringify(nextSettings));
+    costSettings = nextSettings;
+    await syncSettingsToFirestore();
   } catch (error) {
     console.error("Could not save cost settings:", error);
-    $("#settings-error").textContent = "Could not save settings. Check browser storage and try again.";
+    $("#settings-error").textContent = `Could not save settings${firebaseErrorCode(error)}. Check your connection.`;
     return;
   }
-  costSettings = nextSettings;
+  saveSettingsToLocalStorage();
   $("#settings-error").textContent = "";
   updateProfitPreview();
   showToast("Cost settings saved.");
@@ -1078,6 +1166,7 @@ async function routeAuthenticatedUser(user) {
     }).format(new Date());
     if (currentAdminUid !== user.uid) {
       currentAdminUid = user.uid;
+      await initializeSettingsSync(user.uid);
       await initializeOrders();
     }
     return;
@@ -1362,6 +1451,7 @@ async function authenticate(action) {
 onAuthStateChanged(firebaseAuth, (user) => {
   if (loginAttemptInProgress) return;
   if (!user) {
+    stopSettingsSync();
     currentAdminUid = null;
     if ($("#customer-view").classList.contains("hidden")) showAuthScreen();
     return;
